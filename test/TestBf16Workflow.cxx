@@ -152,6 +152,23 @@ TEST(Bf16Workflow, ReadsRawAndInt32InitializersWithoutChangingBits)
    EXPECT_EQ(rawModel.GetTensorData<std::uint16_t>("w"), expected);
 }
 
+TEST(Bf16Workflow, SharedCrossFormatReadersKeepFloatFallback)
+{
+   auto proto = Load("BF16_MixedFormats");
+   for (auto &node : *proto.mutable_graph()->mutable_node()) {
+      if (node.op_type() == "Cast" && node.output(0) == "xb")
+         node.set_input(0, "xh");
+      if (node.op_type() == "Cast" && node.output(0) == "back")
+         node.set_input(0, "xb");
+   }
+   auto model = ParseModified(proto);
+   model.GenerateGPU_ALPAKA(SOFIE::Options::kNoWeightFile);
+   const auto code = model.ReturnGenerated();
+   EXPECT_NE(code.find("blas.matmul("), std::string::npos);
+   EXPECT_NE(code.find("DecodeBf16("), std::string::npos);
+   EXPECT_EQ(code.find("blas.matmulBf16"), std::string::npos);
+}
+
 TEST(Bf16Workflow, RejectsMalformedExternalAndMixedOperands)
 {
    auto proto = Load("BF16_Gemm_Bias");

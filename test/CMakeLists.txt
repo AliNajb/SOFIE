@@ -206,6 +206,7 @@ if (ENABLE_ALPAKA_TESTS)
       alpaka/quantization/TestQuantizationElementwiseGather.cxx
       alpaka/quantization/TestQuantizationFP8.cxx
       alpaka/quantization/TestQuantizationFP16.cxx
+      alpaka/quantization/TestQuantizationBF16.cxx
     )
 
     set_source_files_properties(
