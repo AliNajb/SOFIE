@@ -25,6 +25,11 @@ add_executable(TestCoreStandalone TestCoreStandalone.cxx)
 target_link_libraries(TestCoreStandalone PRIVATE SOFIE_core GTest::gtest GTest::gtest_main)
 add_test(NAME TestCoreStandalone COMMAND TestCoreStandalone)
 
+add_executable(TestBf16Workflow TestBf16Workflow.cxx)
+target_link_libraries(TestBf16Workflow PRIVATE SOFIE_parsers GTest::gtest GTest::gtest_main)
+target_compile_definitions(TestBf16Workflow PRIVATE SOFIE_BF16_FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}/input_models/quantized")
+add_test(NAME TestBf16Workflow COMMAND TestBf16Workflow)
+
 # Host checks of the quantization codec (no GPU needed).
 if(SOFIE_WITH_QUANTIZATION)
   add_executable(TestQuantizationCodec TestQuantizationCodec.cxx)
@@ -125,10 +130,11 @@ if (ENABLE_ALPAKA_TESTS)
     message(FATAL_ERROR "Unsupported ALPAKA_BACKEND=${ALPAKA_BACKEND}")
   endif()
 
+  include(${PROJECT_SOURCE_DIR}/cmake/SofieBLASReference.cmake)
   FetchContent_Declare(
     sofieBLAS
-    GIT_REPOSITORY https://github.com/ML4EP/sofieBLAS
-    GIT_TAG        dev
+    GIT_REPOSITORY ${SOFIEBLAS_REPOSITORY}
+    GIT_TAG        ${SOFIEBLAS_GIT_TAG}
   )
   FetchContent_MakeAvailable(sofieBLAS)
 

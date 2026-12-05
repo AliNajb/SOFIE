@@ -130,10 +130,11 @@ list(LENGTH BENCHMARK_ONNX_MODELS N_MODELS)
 message(STATUS "SOFIE Benchmark: Found ${N_MODELS} model(s) in benchmark/models/")
 
 
+include(${PROJECT_SOURCE_DIR}/cmake/SofieBLASReference.cmake)
 FetchContent_Declare(
     sofieBLAS
-    GIT_REPOSITORY https://github.com/ML4EP/sofieBLAS
-    GIT_TAG        dev
+    GIT_REPOSITORY ${SOFIEBLAS_REPOSITORY}
+    GIT_TAG        ${SOFIEBLAS_GIT_TAG}
 )
 FetchContent_MakeAvailable(sofieBLAS)
 

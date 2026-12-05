@@ -118,7 +118,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: ${{ env.DEPS_CACHE }}
-          key: cmake-deps-tests-${{ hashFiles('test/CMakeLists.txt') }}
+          key: cmake-deps-tests-${{ hashFiles('test/CMakeLists.txt', 'cmake/SofieBLASReference.cmake') }}
           restore-keys: cmake-deps-tests-
       - name: Configure
         run: |
