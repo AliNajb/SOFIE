@@ -46,8 +46,16 @@ const QuantOpHandlerRegistry &QuantOpHandlerRegistry::Default()
       // Arithmetic families, lowered to quantized operators.
       r.Register<ROperator_Gemm<float>>(std::make_shared<DenseLinearHandler>());
       r.Register<ROperator_Conv<float>>(std::make_shared<ConvHandler>());
-      r.Register<ROperator_BasicBinary<float, EBasicBinaryOperator::Add>>(std::make_shared<ElementwiseHandler>(false));
-      r.Register<ROperator_BasicBinary<float, EBasicBinaryOperator::Mul>>(std::make_shared<ElementwiseHandler>(true));
+      r.Register<ROperator_BasicBinary<float, EBasicBinaryOperator::Add>>(
+         std::make_shared<ElementwiseHandler>(ElementwiseHandler::EOp::Add));
+      r.Register<ROperator_BasicBinary<float, EBasicBinaryOperator::Sub>>(
+         std::make_shared<ElementwiseHandler>(ElementwiseHandler::EOp::Sub));
+      r.Register<ROperator_BasicBinary<float, EBasicBinaryOperator::Mul>>(
+         std::make_shared<ElementwiseHandler>(ElementwiseHandler::EOp::Mul));
+      r.Register<ROperator_BasicBinary<float, EBasicBinaryOperator::Div>>(
+         std::make_shared<ElementwiseHandler>(ElementwiseHandler::EOp::Div));
+      r.Register<ROperator_BasicBinary<float, EBasicBinaryOperator::Pow>>(
+         std::make_shared<ElementwiseHandler>(ElementwiseHandler::EOp::Pow));
       r.Register<ROperator_Gather>(std::make_shared<GatherTableHandler>());
       return r;
    }();

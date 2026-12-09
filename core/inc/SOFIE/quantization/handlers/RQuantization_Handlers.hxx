@@ -5,6 +5,7 @@
 // role; family handlers lower their operators to quantized operators.
 
 #include "SOFIE/quantization/handlers/RQuantization_Handler.hxx"
+#include "SOFIE/quantization/lowered/ROperator_QuantizedElementwise.hxx"
 
 namespace SOFIE {
 
@@ -52,18 +53,29 @@ public:
 
 // ---- families -------------------------------------------------------------------------
 
-// Elementwise Add / Mul: operands in any form (codes decoded on their grid), any per-tensor
-// output grid. Lowered to ROperator_QuantizedElementwise as an Alpaka kernel.
+// Elementwise Add / Sub / Mul / Div / Pow: operands in any form (codes decoded on their grid),
+// any per-tensor output grid. Lowered to ROperator_QuantizedElementwise as an Alpaka kernel.
 class ElementwiseHandler final : public IQuantOpHandler {
 public:
-   explicit ElementwiseHandler(bool multiply) : fMultiply(multiply) {}
-   const char *Name() const override { return fMultiply ? "elementwise-mul" : "elementwise-add"; }
+   using EOp = ROperator_QuantizedElementwise::EOp;
+   explicit ElementwiseHandler(EOp op) : fOp(op) {}
+   const char *Name() const override
+   {
+      switch (fOp) {
+      case EOp::Add: return "elementwise-add";
+      case EOp::Sub: return "elementwise-sub";
+      case EOp::Mul: return "elementwise-mul";
+      case EOp::Div: return "elementwise-div";
+      case EOp::Pow: return "elementwise-pow";
+      }
+      return "elementwise";
+   }
    QuantForms AcceptedInputForms(const QuantContext &ctx, std::size_t input) const override;
    QuantForms OfferedOutputForms(const QuantContext &ctx, std::size_t output, const QuantSpec &target) const override;
    bool Lower(const QuantContext &ctx, const LoweringDecision &decision, QuantRewriter &rewriter) const override;
 
 private:
-   bool fMultiply;
+   EOp fOp;
 };
 
 // Gather from a quantized constant table: the gathered codes stay on the table's grid.

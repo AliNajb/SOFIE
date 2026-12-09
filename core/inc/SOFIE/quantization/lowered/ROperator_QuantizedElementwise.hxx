@@ -1,10 +1,11 @@
 #ifndef SOFIE_ROPERATOR_QUANTIZEDELEMENTWISE
 #define SOFIE_ROPERATOR_QUANTIZEDELEMENTWISE
 
-// Quantized elementwise Add / Mul on operands in any decided form (int8/uint8/float8 codes decoded
-// on their own grid, floats read directly), computed in double and stored per a QuantStorePlan.
-// Multidirectional broadcasting follows ROperator_BasicBinary: operand extents are right-aligned
-// and a size-1 axis broadcasts through a zero stride.
+// Quantized elementwise binary ops (Add / Sub / Mul / Div / Pow) on operands in any decided form
+// (int8/uint8/float8/fp16 codes decoded on their own grid, floats read directly), computed in
+// double and stored per a QuantStorePlan. Multidirectional broadcasting follows
+// ROperator_BasicBinary: operand extents are right-aligned and a size-1 axis broadcasts through a
+// zero stride.
 
 #include "SOFIE/quantization/lowered/ROperator_QuantLowered.hxx"
 
@@ -12,9 +13,20 @@ namespace SOFIE {
 
 class ROperator_QuantizedElementwise final : public ROperator_QuantLowered {
 public:
-   enum class EOp { Add, Mul };
+   enum class EOp { Add, Sub, Mul, Div, Pow };
 
 private:
+   static std::string OpExpression(EOp op)
+   {
+      switch (op) {
+      case EOp::Add: return "va + vb";
+      case EOp::Sub: return "va - vb";
+      case EOp::Mul: return "va * vb";
+      case EOp::Div: return "va / vb";
+      case EOp::Pow: return "SOFIE_DEVICE_pow(acc, va, vb)";
+      }
+      return "va + vb";
+   }
    EOp fOp;
    QuantBinding fA, fB;
    std::string fY;
@@ -66,7 +78,7 @@ public:
       op += SP + SP + SP + "if (idx >= n) return;\n";
       op += SP + SP + SP + "double const va = " + QuantLoadExpression(fA, "a[" + OffsetExpression(fShapeA) + "]") + ";\n";
       op += SP + SP + SP + "double const vb = " + QuantLoadExpression(fB, "b[" + OffsetExpression(fShapeB) + "]") + ";\n";
-      op += SP + SP + SP + "double v = " + std::string(fOp == EOp::Add ? "va + vb" : "va * vb") + ";\n";
+      op += SP + SP + SP + "double v = " + OpExpression(fOp) + ";\n";
       op += fStore.Statements("v", "y[idx]", SP + SP + SP);
       op += SP + SP + "}\n" + SP + "};\n";
       return op;
@@ -84,6 +96,11 @@ public:
       return "\n//------ QUANTIZED_ELEMENTWISE " + opName + "\n" +
              Launch1D(opName, "quantizedElementwiseKernel_" + opName, ConvertShapeToLength(fShapeY),
                       Ptr(fA.tensor) + ", " + Ptr(fB.tensor) + ", " + Ptr(fY));
+   }
+
+   std::vector<std::string> GetStdLibs() override
+   {
+      return fOp == EOp::Pow ? std::vector<std::string>{"cmath"} : std::vector<std::string>{};
    }
 };
 

@@ -8,6 +8,7 @@
 
 #include <optional>
 #include <sstream>
+#include <type_traits>
 
 namespace SOFIE {
 
@@ -593,9 +594,17 @@ public:
                     FloatGridDecodeExpression(load, *grid) + " * " + ExactDoubleLiteral(grid->scale) + ");\n";
          return std::string(name) + "_decoded";
       };
-      const auto value =
-         BinaryOperatorTrait<T, Op>::Op(operandExpr("A["+flattened_index_A+"]", "a", fInputGridA),
-                                        operandExpr("B["+flattened_index_B+"]", "b", fInputGridB));
+      const auto aExpr = operandExpr("A["+flattened_index_A+"]", "a", fInputGridA);
+      const auto bExpr = operandExpr("B["+flattened_index_B+"]", "b", fInputGridB);
+      const std::string value = [&]() {
+         if constexpr (Op == EBasicBinaryOperator::Pow) {
+            if constexpr (std::is_integral_v<T>)
+               return "static_cast<T>(SOFIE_DEVICE_pow(acc, static_cast<double>(" + aExpr +
+                      "), static_cast<double>(" + bExpr + ")))";
+            return "SOFIE_DEVICE_pow(acc, " + aExpr + ", " + bExpr + ")";
+         }
+         return BinaryOperatorTrait<T, Op>::Op(aExpr, bExpr);
+      }();
       op += decodes;
       if (fFakeQuantGrid) {
          // Applies the absorbed boundary's snap at the store, replacing its separate kernel.
