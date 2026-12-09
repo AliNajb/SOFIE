@@ -25,11 +25,17 @@ add_executable(TestCoreStandalone TestCoreStandalone.cxx)
 target_link_libraries(TestCoreStandalone PRIVATE SOFIE_core GTest::gtest GTest::gtest_main)
 add_test(NAME TestCoreStandalone COMMAND TestCoreStandalone)
 
-# Host checks of the quantization codec (no GPU needed).
+# Host checks of the quantization codec and elementwise lowering (no GPU needed).
 if(SOFIE_WITH_QUANTIZATION)
   add_executable(TestQuantizationCodec TestQuantizationCodec.cxx)
   target_link_libraries(TestQuantizationCodec PRIVATE SOFIE_quantization GTest::gtest GTest::gtest_main)
   add_test(NAME TestQuantizationCodec COMMAND TestQuantizationCodec)
+
+  add_executable(TestQuantizedElementwise TestQuantizedElementwise.cxx)
+  target_link_libraries(TestQuantizedElementwise PRIVATE SOFIE_parsers GTest::gtest GTest::gtest_main)
+  target_compile_definitions(TestQuantizedElementwise PRIVATE
+    SOFIE_QUANTIZED_FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}/input_models/quantized")
+  add_test(NAME TestQuantizedElementwise COMMAND TestQuantizedElementwise)
 endif()
 
 set(ALPAKA_BACKEND "cuda"

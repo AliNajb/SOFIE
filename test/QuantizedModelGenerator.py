@@ -454,6 +454,24 @@ def emit_asymmetric_elementwise_add():
     )
 
 
+def emit_asymmetric_elementwise_sub():
+    # Asymmetric affine Sub with left-operand broadcast ([1, cols] - [rows, cols]), exercising
+    # non-commutativity and OffsetExpression on operand A.
+    rows, cols = 8, 16
+    emit_qdq(
+        "ONNX_QDQ_AsymmetricElementwiseSub",
+        [
+            helper.make_node("DequantizeLinear", ["a_q", "scale", "zp_two"], ["a_dq"]),
+            helper.make_node("DequantizeLinear", ["b", "scale", "zp_two"], ["b_dq"]),
+            helper.make_node("Sub", ["a_dq", "b_dq"], ["diff"]),
+            helper.make_node("QuantizeLinear", ["diff", "scale", "zp_two"], ["y"]),
+        ],
+        [helper.make_tensor_value_info("b", TensorProto.INT8, [rows, cols])],
+        [helper.make_tensor_value_info("y", TensorProto.INT8, [rows, cols])],
+        [int8_codes("a_q", [1, cols]), scalar_f("scale", 0.25), scalar_i8("zp_two", 2)],
+    )
+
+
 # ---- gather arms ----------------------------------------------------------------------------
 
 def emit_qdq_gather(per_channel):
@@ -552,7 +570,7 @@ def emit_batched_matmul():
 
 
 # ============================================================================================
-# Elementwise fixtures: native E4M3 Add/Mul and the affine Mul arm.
+# Elementwise fixtures: native E4M3 Add/Sub/Mul/Div/Pow and affine Mul/Div/Pow arms.
 # ============================================================================================
 
 def emit_native_add():
@@ -571,6 +589,21 @@ def emit_native_add():
     )
 
 
+def emit_native_sub():
+    # Left-operand broadcast: c_e4m3[1, cols] - x_e4m3[rows, cols].
+    rows, cols = 8, 16
+    emit21(
+        "FP8_NativeElementwiseSub",
+        [
+            helper.make_node("Cast", ["x"], ["x_e4m3"], name="cast_x", to=TensorProto.FLOAT8E4M3FN),
+            helper.make_node("Sub", ["c_e4m3", "x_e4m3"], ["y"], name="sub"),
+        ],
+        [helper.make_tensor_value_info("x", TensorProto.FLOAT, [rows, cols])],
+        [helper.make_tensor_value_info("y", TensorProto.FLOAT, [rows, cols])],
+        [e4m3_codes("c_e4m3", [float(i % 7) - 3.0 for i in range(cols)], [1, cols])],
+    )
+
+
 def emit_native_mul():
     # The Mul arm of the same lowering. Broadcast against a [1, cols] operand so the kernel's
     # right-alignment of operand extents is exercised rather than a plain elementwise pair.
@@ -584,6 +617,36 @@ def emit_native_mul():
         [helper.make_tensor_value_info("x", TensorProto.FLOAT, [rows, cols])],
         [helper.make_tensor_value_info("y", TensorProto.FLOAT, [rows, cols])],
         [e4m3_codes("s_e4m3", [float(1 + i % 3) for i in range(cols)], [1, cols])],
+    )
+
+
+def emit_native_div():
+    # Exact power-of-two divisors {1, 2, 4} keep the float result exact.
+    rows, cols = 8, 16
+    emit21(
+        "FP8_NativeElementwiseDiv",
+        [
+            helper.make_node("Cast", ["x"], ["x_e4m3"], name="cast_x", to=TensorProto.FLOAT8E4M3FN),
+            helper.make_node("Div", ["x_e4m3", "d_e4m3"], ["y"], name="div"),
+        ],
+        [helper.make_tensor_value_info("x", TensorProto.FLOAT, [rows, cols])],
+        [helper.make_tensor_value_info("y", TensorProto.FLOAT, [rows, cols])],
+        [e4m3_codes("d_e4m3", [float(1 << (i % 3)) for i in range(cols)], [1, cols])],
+    )
+
+
+def emit_native_pow():
+    # Small integer exponents {1, 2, 3} keep E4M3 powers exact in double and float32.
+    rows, cols = 8, 16
+    emit21(
+        "FP8_NativeElementwisePow",
+        [
+            helper.make_node("Cast", ["x"], ["x_e4m3"], name="cast_x", to=TensorProto.FLOAT8E4M3FN),
+            helper.make_node("Pow", ["x_e4m3", "e_e4m3"], ["y"], name="pow"),
+        ],
+        [helper.make_tensor_value_info("x", TensorProto.FLOAT, [rows, cols])],
+        [helper.make_tensor_value_info("y", TensorProto.FLOAT, [rows, cols])],
+        [e4m3_codes("e_e4m3", [float(1 + i % 3) for i in range(cols)], [1, cols])],
     )
 
 
@@ -610,6 +673,58 @@ def emit_affine_mul():
             helper.make_tensor("scale", TensorProto.FLOAT, [], scale.tobytes(), raw=True),
             helper.make_tensor("zero", TensorProto.INT8, [], zero.tobytes(), raw=True),
             helper.make_tensor("w_q", TensorProto.INT8, [1, cols], weights.tobytes(), raw=True),
+        ],
+    )
+
+
+def emit_affine_div():
+    # Symmetric int8 Div by exact power-of-two divisors (codes {2, 4} at scale 0.5 -> {1.0, 2.0}).
+    rows, cols = 8, 16
+    scale = np.array([0.5], dtype=np.float32)
+    zero = np.array([0], dtype=np.int8)
+    divisors = np.array([2 if i % 2 == 0 else 4 for i in range(cols)], dtype=np.int8)
+    emit21(
+        "QDQ_SymmetricElementwiseDiv",
+        [
+            helper.make_node("QuantizeLinear", ["x", "scale", "zero"], ["x_q"], name="quantize_x"),
+            helper.make_node("DequantizeLinear", ["x_q", "scale", "zero"], ["x_dq"], name="dequantize_x"),
+            helper.make_node("DequantizeLinear", ["d_q", "scale", "zero"], ["d_dq"], name="dequantize_d"),
+            helper.make_node("Div", ["x_dq", "d_dq"], ["q"], name="div"),
+            helper.make_node("QuantizeLinear", ["q", "scale", "zero"], ["q_q"], name="quantize_q"),
+            helper.make_node("DequantizeLinear", ["q_q", "scale", "zero"], ["y"], name="dequantize_q"),
+        ],
+        [helper.make_tensor_value_info("x", TensorProto.FLOAT, [rows, cols])],
+        [helper.make_tensor_value_info("y", TensorProto.FLOAT, [rows, cols])],
+        [
+            helper.make_tensor("scale", TensorProto.FLOAT, [], scale.tobytes(), raw=True),
+            helper.make_tensor("zero", TensorProto.INT8, [], zero.tobytes(), raw=True),
+            helper.make_tensor("d_q", TensorProto.INT8, [1, cols], divisors.tobytes(), raw=True),
+        ],
+    )
+
+
+def emit_affine_pow():
+    # Symmetric int8 Pow with exact integer exponents (codes {2, 4, 6} at scale 0.5 -> {1, 2, 3}).
+    rows, cols = 8, 16
+    scale = np.array([0.5], dtype=np.float32)
+    zero = np.array([0], dtype=np.int8)
+    exponents = np.array([2 * (1 + i % 3) for i in range(cols)], dtype=np.int8)
+    emit21(
+        "QDQ_SymmetricElementwisePow",
+        [
+            helper.make_node("QuantizeLinear", ["x", "scale", "zero"], ["x_q"], name="quantize_x"),
+            helper.make_node("DequantizeLinear", ["x_q", "scale", "zero"], ["x_dq"], name="dequantize_x"),
+            helper.make_node("DequantizeLinear", ["e_q", "scale", "zero"], ["e_dq"], name="dequantize_e"),
+            helper.make_node("Pow", ["x_dq", "e_dq"], ["p"], name="pow"),
+            helper.make_node("QuantizeLinear", ["p", "scale", "zero"], ["p_q"], name="quantize_p"),
+            helper.make_node("DequantizeLinear", ["p_q", "scale", "zero"], ["y"], name="dequantize_p"),
+        ],
+        [helper.make_tensor_value_info("x", TensorProto.FLOAT, [rows, cols])],
+        [helper.make_tensor_value_info("y", TensorProto.FLOAT, [rows, cols])],
+        [
+            helper.make_tensor("scale", TensorProto.FLOAT, [], scale.tobytes(), raw=True),
+            helper.make_tensor("zero", TensorProto.INT8, [], zero.tobytes(), raw=True),
+            helper.make_tensor("e_q", TensorProto.INT8, [1, cols], exponents.tobytes(), raw=True),
         ],
     )
 
@@ -1729,11 +1844,19 @@ def emit_fp16_conv(depthwise):
 
 
 def emit_fp16_elementwise(op):
-    # Cast(x[8,16]) <op> c16[1,16], broadcast over rows.
+    # Cast(x[8,16]) <op> c16[1,16] (or c16 - x16 for Sub), broadcast over rows.
     rows, cols = 8, 16
-    values = [_fp16_b(i) for i in range(cols)] if op == "Add" else [1.25 + (i % 3) * 0.5 for i in range(cols)]
+    if op in ("Add", "Sub"):
+        values = [_fp16_b(i) for i in range(cols)]
+    elif op == "Mul":
+        values = [1.25 + (i % 3) * 0.5 for i in range(cols)]
+    elif op == "Div":
+        values = [float(1 << (i % 3)) for i in range(cols)]
+    else:
+        values = [float(1 + i % 3) for i in range(cols)]
+    inputs = ["c16", "x16"] if op == "Sub" else ["x16", "c16"]
     emit21(f"FP16_NativeElementwise{op}",
-           [cast("x", "x16", F16), node(op, ["x16", "c16"], ["r"]), cast("r", "y", F32)],
+           [cast("x", "x16", F16), node(op, inputs, ["r"]), cast("r", "y", F32)],
            [vi("x", F32, [rows, cols])], [vi("y", F32, [rows, cols])],
            [fp16_values("c16", values, [1, cols])])
 
@@ -1795,7 +1918,10 @@ def emit_fp16_family():
     emit_fp16_conv(depthwise=False)
     emit_fp16_conv(depthwise=True)
     emit_fp16_elementwise("Add")
+    emit_fp16_elementwise("Sub")
     emit_fp16_elementwise("Mul")
+    emit_fp16_elementwise("Div")
+    emit_fp16_elementwise("Pow")
     emit_fp16_gather()
     emit_fp16_movement_carrier()
     emit_fp16_normalizations()
@@ -1815,12 +1941,18 @@ def main():
     emit_asymmetric_gemm()
     emit_per_channel_conv()
     emit_asymmetric_elementwise_add()
+    emit_asymmetric_elementwise_sub()
     emit_fp8_gather()
     emit_matmul_add()
     emit_batched_matmul()
     emit_native_add()
+    emit_native_sub()
     emit_native_mul()
+    emit_native_div()
+    emit_native_pow()
     emit_affine_mul()
+    emit_affine_div()
+    emit_affine_pow()
     emit_fp8_qdq_scaled_family()
     emit_movement_carrier()
     emit_duplicate_decodes()

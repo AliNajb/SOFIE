@@ -14,7 +14,10 @@
 #include "FP16_Conv_FromONNX_GPU_ALPAKA.hxx"
 #include "FP16_DepthwiseConv_FromONNX_GPU_ALPAKA.hxx"
 #include "FP16_NativeElementwiseAdd_FromONNX_GPU_ALPAKA.hxx"
+#include "FP16_NativeElementwiseSub_FromONNX_GPU_ALPAKA.hxx"
 #include "FP16_NativeElementwiseMul_FromONNX_GPU_ALPAKA.hxx"
+#include "FP16_NativeElementwiseDiv_FromONNX_GPU_ALPAKA.hxx"
+#include "FP16_NativeElementwisePow_FromONNX_GPU_ALPAKA.hxx"
 #include "FP16_GatherTable_FromONNX_GPU_ALPAKA.hxx"
 #include "FP16_MovementCarrier_FromONNX_GPU_ALPAKA.hxx"
 #include "FP16_LayerNorm_FromONNX_GPU_ALPAKA.hxx"
@@ -182,22 +185,39 @@ TEST_F(QuantizationAlpakaTest, FP16ConvMatchesExactReference)
    ExpectExact(Infer<float>(depthwise, C * HW * HW, x_d), expectedFor(C, 1), "fp16 depthwise Conv");
 }
 
-// Add and Mul with an fp16 [1, 16] constant broadcast over rows, and Gather from an fp16 table.
+// Add, Sub, Mul, Div and Pow with an fp16 [1, 16] constant broadcast over rows, and Gather from
+// an fp16 table.
 TEST_F(QuantizationAlpakaTest, FP16ElementwiseAndGatherMatchExactReference)
 {
    constexpr std::size_t rows = 8, cols = 16;
    const auto x = Input(rows * cols, 0.37f);
    const auto x16 = ToFp16(x);
-   std::vector<float> sum(x.size()), product(x.size());
+   std::vector<float> sum(x.size()), diff(x.size()), product(x.size()), quotient(x.size());
    for (std::size_t i = 0; i < x.size(); ++i) {
       sum[i] = Fp16Result(static_cast<double>(x16[i]) + B(i % cols));
+      diff[i] = Fp16Result(static_cast<double>(B(i % cols)) - static_cast<double>(x16[i]));
       product[i] = Fp16Result(static_cast<double>(x16[i]) * (1.25 + static_cast<double>(i % cols % 3) * 0.5));
+      quotient[i] = Fp16Result(static_cast<double>(x16[i]) / static_cast<double>(1 << (i % cols % 3)));
    }
    auto x_d = ToDevice(x);
    SOFIE_FP16_NativeElementwiseAdd::Session<Gpu> add("FP16_NativeElementwiseAdd_FromONNX_GPU_ALPAKA.dat");
    ExpectExact(Infer<float>(add, x.size(), x_d), sum, "fp16 Add");
+   SOFIE_FP16_NativeElementwiseSub::Session<Gpu> sub("FP16_NativeElementwiseSub_FromONNX_GPU_ALPAKA.dat");
+   ExpectExact(Infer<float>(sub, x.size(), x_d), diff, "fp16 Sub");
    SOFIE_FP16_NativeElementwiseMul::Session<Gpu> mul("FP16_NativeElementwiseMul_FromONNX_GPU_ALPAKA.dat");
    ExpectExact(Infer<float>(mul, x.size(), x_d), product, "fp16 Mul");
+   SOFIE_FP16_NativeElementwiseDiv::Session<Gpu> div("FP16_NativeElementwiseDiv_FromONNX_GPU_ALPAKA.dat");
+   ExpectExact(Infer<float>(div, x.size(), x_d), quotient, "fp16 Div");
+
+   // Exact positive binary fractions keep x^1, x^2, x^3 exact in double and fp16.
+   std::vector<float> px(rows * cols), power(rows * cols);
+   for (std::size_t i = 0; i < px.size(); ++i) {
+      px[i] = static_cast<float>(1 + (i * 5 + 1) % 8) * 0.25f;
+      power[i] = Fp16Result(std::pow(static_cast<double>(px[i]), static_cast<double>(1 + i % cols % 3)));
+   }
+   auto px_d = ToDevice(px);
+   SOFIE_FP16_NativeElementwisePow::Session<Gpu> pow("FP16_NativeElementwisePow_FromONNX_GPU_ALPAKA.dat");
+   ExpectExact(Infer<float>(pow, px.size(), px_d), power, "fp16 Pow");
 
    const std::vector<std::int64_t> indices{4, 0, -1};
    std::vector<float> gathered;

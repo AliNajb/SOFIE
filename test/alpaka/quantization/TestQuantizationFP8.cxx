@@ -12,7 +12,10 @@
 #include "FP8_DepthwiseConv_FromONNX_GPU_ALPAKA.hxx"
 #include "FP8_GatherTable_FromONNX_GPU_ALPAKA.hxx"
 #include "FP8_NativeElementwiseAdd_FromONNX_GPU_ALPAKA.hxx"
+#include "FP8_NativeElementwiseSub_FromONNX_GPU_ALPAKA.hxx"
 #include "FP8_NativeElementwiseMul_FromONNX_GPU_ALPAKA.hxx"
+#include "FP8_NativeElementwiseDiv_FromONNX_GPU_ALPAKA.hxx"
+#include "FP8_NativeElementwisePow_FromONNX_GPU_ALPAKA.hxx"
 #include "FP8_QDQ_ChainedMatMul_FromONNX_GPU_ALPAKA.hxx"
 #include "FP8_QDQ_ClippedOutput_FromONNX_GPU_ALPAKA.hxx"
 #include "FP8_QDQ_MatMulReluOut_FromONNX_GPU_ALPAKA.hxx"
@@ -185,15 +188,25 @@ TEST_F(QuantizationAlpakaTest, NativeFP8ElementwiseAndGatherMatchExactReference)
    const auto xr = RoundedToE4M3(x);
    auto x_d = ToDevice(x);
 
-   std::vector<float> sum(x.size()), product(x.size());
+   std::vector<float> sum(x.size()), diff(x.size()), product(x.size()), quotient(x.size()), power(x.size());
    for (Idx i = 0; i < x.size(); ++i) {
-      sum[i] = xr[i] + (static_cast<float>(i % cols % 7) - 3.0f);
+      const float c = static_cast<float>(i % cols % 7) - 3.0f;
+      sum[i] = xr[i] + c;
+      diff[i] = c - xr[i];
       product[i] = xr[i] * static_cast<float>(1 + i % cols % 3);
+      quotient[i] = xr[i] / static_cast<float>(1 << (i % cols % 3));
+      power[i] = static_cast<float>(std::pow(static_cast<double>(xr[i]), static_cast<double>(1 + i % cols % 3)));
    }
    SOFIE_FP8_NativeElementwiseAdd::Session<Gpu> add("FP8_NativeElementwiseAdd_FromONNX_GPU_ALPAKA.dat");
    ExpectExact(Infer<float>(add, x.size(), x_d), sum, "native FP8 Add");
+   SOFIE_FP8_NativeElementwiseSub::Session<Gpu> sub("FP8_NativeElementwiseSub_FromONNX_GPU_ALPAKA.dat");
+   ExpectExact(Infer<float>(sub, x.size(), x_d), diff, "native FP8 Sub");
    SOFIE_FP8_NativeElementwiseMul::Session<Gpu> mul("FP8_NativeElementwiseMul_FromONNX_GPU_ALPAKA.dat");
    ExpectExact(Infer<float>(mul, x.size(), x_d), product, "native FP8 Mul");
+   SOFIE_FP8_NativeElementwiseDiv::Session<Gpu> div("FP8_NativeElementwiseDiv_FromONNX_GPU_ALPAKA.dat");
+   ExpectExact(Infer<float>(div, x.size(), x_d), quotient, "native FP8 Div");
+   SOFIE_FP8_NativeElementwisePow::Session<Gpu> pow("FP8_NativeElementwisePow_FromONNX_GPU_ALPAKA.dat");
+   ExpectExact(Infer<float>(pow, x.size(), x_d), power, "native FP8 Pow");
 
    // Table [6, 4] of (i % 7) - 3; a negative index counts from the end.
    const std::vector<std::int64_t> indices{4, 0, -1};
