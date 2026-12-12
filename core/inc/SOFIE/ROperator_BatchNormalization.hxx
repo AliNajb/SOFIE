@@ -4,9 +4,10 @@
 #include "SOFIE/SOFIE_common.hxx"
 #include "SOFIE/ROperator.hxx"
 #include "SOFIE/RModel.hxx"
-
+#include "SOFIE/RQuantization.hxx"
 
 #include <cmath>
+#include <optional>
 #include <sstream>
 
 namespace SOFIE{
@@ -38,6 +39,14 @@ private:
    std::vector<size_t> fShapeY;
 
    std::string fType;
+   std::optional<QuantizationGrid> fInputGrid;
+   std::optional<QuantizationGrid> fFakeQuantGrid;
+   std::optional<QuantizationGrid> fCarrierGrid;
+
+   bool CanFuseQuantized() const
+   {
+      return !fShapeX.empty() && !fShapeY.empty() && ConvertShapeToLength(fShapeY) > 0;
+   }
 
 public:
    ROperator_BatchNormalization() = delete;
@@ -182,6 +191,37 @@ public:
       }
    }
 
+   bool CanFuseOutputOnGrid(EQuantizedOutputEmit mode) const override
+   {
+      return CanFuseQuantized() && (mode == EQuantizedOutputEmit::Snap || (!fFakeQuantGrid && !fCarrierGrid));
+   }
+
+   bool CanFuseDequantizedInput(const QuantizationGrid &grid) const override
+   {
+      return CanFuseQuantized() && IsPerTensorLoadDecodableGrid(grid);
+   }
+
+   bool FuseDequantizedInput(const std::string &from, const std::string &carrier,
+                             const QuantizationGrid &grid) override
+   {
+      if (!CanFuseDequantizedInput(grid) || fNX != from || fInputGrid)
+         return false;
+      fNX = carrier;
+      fInputGrid = grid;
+      fInputTensorNames[0] = carrier;
+      return true;
+   }
+
+   void FuseOutputOnGrid(const std::string &output, const QuantizationGrid &grid,
+                         EQuantizedOutputEmit mode) override
+   {
+      AdoptFusedOutputName(fNY, fOutputTensorNames, output, "BatchNormalization");
+      if (mode == EQuantizedOutputEmit::Snap)
+         fFakeQuantGrid = grid;
+      else
+         fCarrierGrid = grid;
+   }
+
    std::string Generate(std::string OpName) override {
       OpName = "op_" + OpName;
       if (fShapeX.empty()){
@@ -238,28 +278,30 @@ public:
       std::string op;
       op  = "\n//------ BATCHNORM_KERNEL_ALPAKA\n";
       op += SP + "struct " + kname + " {\n";
-      op += SP + SP + "template<typename TAcc, typename T>\n";
+      op += SP + SP + std::string(fInputGrid ? "template<typename TAcc, typename TIn, typename T, typename TOut>\n"
+                                             : "template<typename TAcc, typename T, typename TOut>\n");
       op += SP + SP + "ALPAKA_FN_ACC void operator()(\n";
       op += SP + SP + SP + "TAcc const& acc,\n";
-      op += SP + SP + SP + "T const* __restrict__ X,\n";
+      op += SP + SP + SP + std::string(fInputGrid ? "TIn" : "T") + " const* __restrict__ X,\n";
       op += SP + SP + SP + "T const* __restrict__ scale,\n";
       op += SP + SP + SP + "T const* __restrict__ bias,\n";
       op += SP + SP + SP + "T const* __restrict__ mean,\n";
-      op += SP + SP + SP + "T* __restrict__ Y,\n";
+      op += SP + SP + SP + "TOut* __restrict__ Y,\n";
       op += SP + SP + SP + "std::size_t const totalElements) const {\n\n";
 
       op += SP + SP + SP + "auto const global_thread_idx = alpaka::getIdx<alpaka::Grid, alpaka::Threads>(acc)[0];\n";
       op += SP + SP + SP + "if (global_thread_idx >= totalElements) return;\n";
       op += SP + SP + SP + "auto const grid_thread_extent = alpaka::getWorkDiv<alpaka::Grid, alpaka::Threads>(acc)[0];\n\n";
 
+      const std::string loadX =
+         fInputGrid ? "static_cast<T>(" + GridDecodeExpression("X[i]", *fInputGrid) + ")" : "X[i]";
       op += SP + SP + SP + "for (std::size_t i = global_thread_idx; i < totalElements; i += grid_thread_extent) {\n";
 
-      op += SP + SP + SP + SP + "T val = (X[i] - mean[i]) * scale[i] + bias[i];\n";
+      op += SP + SP + SP + SP + "T val = (" + loadX + " - mean[i]) * scale[i] + bias[i];\n";
 
       if (fActivation == EActivationType::RELU)
-         op += SP + SP + SP + SP + "Y[i] = val > static_cast<T>(0) ? val : static_cast<T>(0);\n";
-      else
-         op += SP + SP + SP + SP + "Y[i] = val;\n";
+         op += SP + SP + SP + SP + "val = val > static_cast<T>(0) ? val : static_cast<T>(0);\n";
+      op += FusedStoreStatements("Y[i]", "val", fCarrierGrid, fFakeQuantGrid, SP + SP + SP + SP);
 
       op += SP + SP + SP + "}\n";
       op += SP + SP + "}\n";

@@ -2,7 +2,9 @@
 #define SOFIE_ROPERATOR_RMSNORM
 
 #include "SOFIE/RModel.hxx"
+#include "SOFIE/RQuantization.hxx"
 #include "SOFIE/SOFIE_common.hxx"
+#include <optional>
 #include <sstream>
 #include <string>
 
@@ -32,6 +34,9 @@ private:
 
    std::vector<Dim> fNormShape;
    std::vector<Dim> fAxesShape;
+   std::optional<QuantizationGrid> fInputGrid;
+   std::optional<QuantizationGrid> fFakeQuantGrid;
+   std::optional<QuantizationGrid> fCarrierGrid;
 
 public:
    ROperator_RMSNorm() {}
@@ -77,6 +82,37 @@ public:
 
       model.AddIntermediateTensor(fNY, model.GetTensorType(fNX), fShapeY);
       model.AddNeededStdLib("cmath");
+   }
+
+   bool CanFuseOutputOnGrid(EQuantizedOutputEmit mode) const override
+   {
+      return !fShapeX.empty() && (mode == EQuantizedOutputEmit::Snap || (!fFakeQuantGrid && !fCarrierGrid));
+   }
+
+   bool CanFuseDequantizedInput(const QuantizationGrid &grid) const override
+   {
+      return !fShapeX.empty() && IsPerTensorLoadDecodableGrid(grid);
+   }
+
+   bool FuseDequantizedInput(const std::string &from, const std::string &carrier,
+                             const QuantizationGrid &grid) override
+   {
+      if (!CanFuseDequantizedInput(grid) || fNX != from || fInputGrid)
+         return false;
+      fNX = carrier;
+      fInputGrid = grid;
+      fInputTensorNames[0] = carrier;
+      return true;
+   }
+
+   void FuseOutputOnGrid(const std::string &output, const QuantizationGrid &grid,
+                         EQuantizedOutputEmit mode) override
+   {
+      AdoptFusedOutputName(fNY, fOutputTensorNames, output, "RMSNorm");
+      if (mode == EQuantizedOutputEmit::Snap)
+         fFakeQuantGrid = grid;
+      else
+         fCarrierGrid = grid;
    }
 
    std::string Generate(std::string opName) override {
@@ -163,16 +199,22 @@ public:
       auto axesStrides  = UTILITY::ComputeStrideFromShape(fAxesShape);
       auto normStrides  = UTILITY::ComputeStrideFromShape(fNormShape);
 
+      const auto loadX = [&](const std::string &idx) {
+         return fInputGrid ? "static_cast<T>(" + GridDecodeExpression("X[" + idx + "]", *fInputGrid) + ")"
+                           : "X[" + idx + "]";
+      };
+
       std::string kname = "RMSNormKernel_" + opName;
       std::string op;
       op  = "\n//------ RMSNORM_KERNEL_ALPAKA\n";
       op += SP + "struct " + kname + " {\n";
-      op += SP + SP + "template<typename TAcc, typename T>\n";
+      op += SP + SP + std::string(fInputGrid ? "template<typename TAcc, typename TIn, typename T, typename TOut>\n"
+                                             : "template<typename TAcc, typename T, typename TOut>\n");
       op += SP + SP + "ALPAKA_FN_ACC void operator()(\n";
       op += SP + SP + SP + "TAcc const& acc,\n";
-      op += SP + SP + SP + "T const* __restrict__ X,\n";
+      op += SP + SP + SP + std::string(fInputGrid ? "TIn" : "T") + " const* __restrict__ X,\n";
       op += SP + SP + SP + "T const* __restrict__ scale,\n";
-      op += SP + SP + SP + "T* __restrict__ Y,\n";
+      op += SP + SP + SP + "TOut* __restrict__ Y,\n";
       op += SP + SP + SP + "std::size_t const axesLength) const {\n\n";
 
       std::string eps = std::to_string(fAttrEpsilon);
@@ -227,7 +269,7 @@ public:
          op += SP + SP + SP + "}\n\n";
 
          op += SP + SP + SP + "std::size_t const norm_idx = row_base + norm_offset;\n";
-         op += SP + SP + SP + "T const val = in_range ? X[norm_idx] : static_cast<T>(0);\n\n";
+         op += SP + SP + SP + "T const val = in_range ? " + loadX("norm_idx") + " : static_cast<T>(0);\n\n";
 
          // Pass 1: sum of squares
          op += SP + SP + SP + "// Pass 1: sum(X^2) via shared-memory tree reduction\n";
@@ -239,12 +281,13 @@ public:
             op += SP + SP + SP + "alpaka::syncBlockThreads(acc);\n";
             half >>= 1;
          }
-         op += SP + SP + SP + "T const inv_rms = static_cast<T>(1) / sqrt(acc,"
+         op += SP + SP + SP + "T const inv_rms = static_cast<T>(1) / SOFIE_DEVICE_sqrt(acc,"
                " shmem[0] / static_cast<T>(" + nl + ") + static_cast<T>(" + eps + "));\n\n";
 
          op += SP + SP + SP + "// Pass 2: Y = scale * X * inv_rms\n";
          op += SP + SP + SP + "if (in_range) {\n";
-         op += SP + SP + SP + SP + "Y[norm_idx] = scale[s_offset] * val * inv_rms;\n";
+         op += SP + SP + SP + SP + "T const out_val = scale[s_offset] * val * inv_rms;\n";
+         op += FusedStoreStatements("Y[norm_idx]", "out_val", fCarrierGrid, fFakeQuantGrid, SP + SP + SP + SP);
          op += SP + SP + SP + "}\n";
 
       } else {
@@ -278,9 +321,9 @@ public:
          op += SP + SP + SP + SP + SP + "std::size_t const idx = row_base";
          for (size_t j = fAxis; j < fRank; ++j) op += " + n_" + std::to_string(j) + " * " + strides[j].GetVal() + "u";
          op += ";\n";
-         op += SP + SP + SP + SP + SP + "T v = X[idx]; rms_sum += v * v;\n";
+         op += SP + SP + SP + SP + SP + "T v = " + loadX("idx") + "; rms_sum += v * v;\n";
          for (size_t j = fAxis; j < fRank; ++j) op += SP + SP + SP + SP + "}\n";
-         op += SP + SP + SP + SP + "T const inv_rms = static_cast<T>(1) / sqrt(acc,"
+         op += SP + SP + SP + SP + "T const inv_rms = static_cast<T>(1) / SOFIE_DEVICE_sqrt(acc,"
                " rms_sum / static_cast<T>(" + nl + ") + static_cast<T>(" + eps + "));\n\n";
 
          for (size_t j = fAxis; j < fRank; ++j)
@@ -300,7 +343,8 @@ public:
             if (fRank == fAxis) op += "0u";
          }
          op += ";\n";
-         op += SP + SP + SP + SP + SP + "Y[idx] = scale[s_idx] * X[idx] * inv_rms;\n";
+         op += SP + SP + SP + SP + SP + "T const out_val = scale[s_idx] * " + loadX("idx") + " * inv_rms;\n";
+         op += FusedStoreStatements("Y[idx]", "out_val", fCarrierGrid, fFakeQuantGrid, SP + SP + SP + SP + SP);
          for (size_t j = fAxis; j < fRank; ++j) op += SP + SP + SP + SP + "}\n";
 
          op += SP + SP + SP + "}\n";
