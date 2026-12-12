@@ -143,7 +143,7 @@ Registered handlers (`handlers/RQuantization_HandlerRegistry.cxx`):
 | `ValuePreservingHandler` (codes) | Reshape/Flatten/Squeeze/Unsqueeze, Transpose | the same operator on codes |
 | `ValuePreservingHandler` | Identity | grid annotation only |
 | `GridPreservingHandler` | Relu, Clip | float; absorbable into an arithmetic epilogue |
-| `FusibleFloatHandler` | Softmax, LayerNormalization, BatchNormalization, GroupNormalization, RMSNorm | the float operator decoding its input / encoding its output in place |
+| `FusibleFloatHandler` | Softmax, LayerNormalization, BatchNormalization, GroupNormalization, RMSNorm, MaxPool, AveragePool, GlobalAveragePool, ReduceSum/Mean/Max/Prod/L2/SumSquare | the float operator decoding its input / encoding its output in place |
 | `DenseLinearHandler` | Gemm (and MatMul, parsed as Gemm) | `ROperator_QuantizedDenseLinear` (sofieBLAS int8 / fp8 matmul) |
 | `ConvHandler` | Conv (1D/2D, NCHW, groups) | `ROperator_QuantizedConv` (im2col + sofieBLAS, or a direct kernel) |
 | `ElementwiseHandler` | Add, Sub, Mul, Div, Pow | `ROperator_QuantizedElementwise` |
