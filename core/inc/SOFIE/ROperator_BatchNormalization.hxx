@@ -60,7 +60,7 @@ public:
    fNB(UTILITY::Clean_name(nameB)), fNMean(UTILITY::Clean_name(nameMean)),
    fNVar(UTILITY::Clean_name(nameVar)), fNY(UTILITY::Clean_name(nameY)), fActivation(activation)
    {
-      fInputTensorNames = { fNX };
+      fInputTensorNames = { fNX, fNScale, fNB, fNMean, fNVar };
       fOutputTensorNames = { fNY };
 
       if(std::is_same<T, float>::value){

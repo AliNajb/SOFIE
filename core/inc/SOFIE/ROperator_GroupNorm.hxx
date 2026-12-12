@@ -191,7 +191,7 @@ public:
          throw std::runtime_error("SOFIE GroupNorm GPU kernel called without initialization");
 
       std::string G   = std::to_string(fNumGroups);
-      std::string eps = std::to_string(fAttrEpsilon);
+      std::string eps = ExactDoubleLiteral(fAttrEpsilon);
       std::string kname = "GroupNormKernel_" + opName;
 
       const auto loadX = [&](const std::string &idx) {

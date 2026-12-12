@@ -135,7 +135,7 @@ inline std::string FloatGridDecodeExpression(const std::string &codeExpr, const 
    return "SOFIE::QuantCodec::DecodeE4M3(static_cast<std::uint8_t>(" + codeExpr + "))";
 }
 
-// Returns the scaled decode of any load-decodable per-tensor grid's code, as a double.
+// Returns the scaled decode of any load-decodable per-tensor grid's code.
 inline std::string GridDecodeExpression(const std::string &codeExpr, const QuantizationGrid &grid)
 {
    if (grid.kind == EQuantizationGridKind::Integer)
@@ -177,8 +177,9 @@ inline std::string FusedStoreStatements(const std::string &destExpr, const std::
    if (carrierGrid)
       return EncodeToGridStatements(destExpr, valueExpr, *carrierGrid, indent);
    if (fakeQuantGrid)
-      return FakeQuantRoundTripStatements("val_snapped", valueExpr, *fakeQuantGrid, indent) + indent + destExpr +
-             " = static_cast<std::remove_reference_t<decltype(" + destExpr + ")>>(val_snapped);\n";
+      return indent + "{\n" + FakeQuantRoundTripStatements("val_snapped", valueExpr, *fakeQuantGrid, indent + "   ") +
+             indent + "   " + destExpr + " = static_cast<std::remove_reference_t<decltype(" + destExpr +
+             ")>>(val_snapped);\n" + indent + "}\n";
    return indent + destExpr + " = " + valueExpr + ";\n";
 }
 

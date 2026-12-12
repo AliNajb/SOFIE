@@ -22,6 +22,15 @@ ParserFuncSignature ParseBatchNormalization = [](RModelParser_ONNX &parser, cons
    float fmomentum = 0.9;
    std::size_t ftraining_mode = 0;
 
+   for (const auto &attr : nodeproto.attribute()) {
+      if (attr.name() == "epsilon")
+         fepsilon = attr.f();
+      else if (attr.name() == "momentum")
+         fmomentum = attr.f();
+      else if (attr.name() == "training_mode")
+         ftraining_mode = static_cast<std::size_t>(attr.i());
+   }
+
    switch (input_type) {
    case ETensorType::FLOAT16:
    case ETensorType::FLOAT:

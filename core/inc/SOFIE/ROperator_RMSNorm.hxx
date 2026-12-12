@@ -217,7 +217,7 @@ public:
       op += SP + SP + SP + "TOut* __restrict__ Y,\n";
       op += SP + SP + SP + "std::size_t const axesLength) const {\n\n";
 
-      std::string eps = std::to_string(fAttrEpsilon);
+      std::string eps = ExactDoubleLiteral(fAttrEpsilon);
       std::string nl  = fNormLength;
 
       if (canParallel) {

@@ -52,7 +52,7 @@ TEST_F(QuantizationAlpakaTest, QDQBatchNormMatchesExactReference)
 
    std::vector<float> x(2 * 4 * 2 * 2), expected(x.size());
    for (Idx i = 0; i < x.size(); ++i) {
-      x[i] = (static_cast<float>((i * 5 + 1) % 9) - 4.0f) * 0.5f;
+      x[i] = (static_cast<float>((i * 5 + 1) % 9) - 4.0f) * 2.0f;
       const Idx c = (i / 4) % 4;
       const double q = EncodeInt8(x[i], scale) * scale;
       const double y = (q - bnMean[c]) / std::sqrt(bnVar[c] + eps) * bnScale[c] + bnBias[c];

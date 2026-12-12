@@ -7,6 +7,7 @@
 #include "SOFIE/RModelParser_ONNX.hxx"
 #include "SOFIE/ROperator_BasicUnary.hxx"
 #include "SOFIE/ROperator_BatchNormalization.hxx"
+#include "SOFIE/ROperator_Cast.hxx"
 #include "SOFIE/ROperator_Elu.hxx"
 #include "SOFIE/ROperator_GroupNorm.hxx"
 #include "SOFIE/ROperator_LeakyRelu.hxx"
@@ -17,7 +18,9 @@
 #include "SOFIE/ROperator_Selu.hxx"
 #include "SOFIE/ROperator_Sigmoid.hxx"
 #include "SOFIE/ROperator_Tanh.hxx"
+#include "SOFIE/quantization/handlers/RQuantization_Handlers.hxx"
 #include "SOFIE/quantization/integration/RQuantization_Workflow.hxx"
+#include "SOFIE/quantization/spec/RQuantization_Codec.hxx"
 
 #include <cstdint>
 #include <memory>
@@ -146,12 +149,83 @@ TEST(QuantizedOperators, UnaryDeclinesDynamicShapeCleanly)
       "q_in", "scale", "zero", "q_out", SOFIE::ETensorType::INT8, 1));
    model.AddOperator(std::make_unique<SOFIE::ROperator_Sigmoid<float>>("a", "y"));
    model.AddOutputTensorNameList({"q_out", "y"});
-   EXPECT_NO_THROW(model.GenerateGPU_ALPAKA());
+   EXPECT_NO_THROW(model.Initialize());
    const auto *ext = SOFIE::QuantWorkflowExtension::Find(model);
    ASSERT_NE(ext, nullptr);
    ASSERT_NE(ext->workflow, nullptr);
-   EXPECT_TRUE(ext->workflow->Plan().decisions.empty());
+
+   // Directly query UnaryHandler on the dynamic Sigmoid with an annotated per-tensor grid so
+   // CanLowerUnary's dynamic-shape guard is exercised even without a dynamic QuantDecode.
+   auto &wf = *ext->workflow;
+   const auto spec = SOFIE::MakeIntegerQuantSpec(8, true, false, {0.25}, {0}, -1, SOFIE::EQuantRounding::NearestEven);
+   wf.States()["a"] = SOFIE::TensorQuantState{spec, SOFIE::EQuantForm::Codes, false};
+   const auto view = wf.View();
+   std::size_t sigIdx = view.OperatorCount();
+   for (std::size_t i = 0; i < view.OperatorCount(); ++i)
+      if (dynamic_cast<const SOFIE::ROperator_Sigmoid<float> *>(view.Op(i)) != nullptr)
+         sigIdx = i;
+   ASSERT_LT(sigIdx, view.OperatorCount());
+   const SOFIE::QuantContext ctx{SOFIE::QuantOpView{*view.Op(sigIdx), sigIdx, view}, nullptr, wf.Report()};
+   const SOFIE::UnaryHandler handler(SOFIE::UnaryHandler::EOp::Sigmoid);
+   EXPECT_EQ(handler.AcceptedInputForms(ctx, 0), SOFIE::QuantForms{SOFIE::EQuantForm::Float});
+   EXPECT_EQ(handler.OfferedOutputForms(ctx, 0, spec), SOFIE::QuantForms{SOFIE::EQuantForm::Float});
+   SOFIE::LoweringDecision decision;
+   decision.inputs = {SOFIE::QuantBinding{"a", SOFIE::EQuantForm::Codes, spec}};
+   decision.outputs = {SOFIE::QuantBinding{"y", SOFIE::EQuantForm::Codes, spec}};
+   SOFIE::QuantRewriter rewriter;
+   EXPECT_FALSE(handler.Lower(ctx, decision, rewriter));
+   wf.States().erase("a");
+
+   EXPECT_NO_THROW(model.GenerateGPU_ALPAKA());
+   EXPECT_TRUE(wf.Plan().decisions.empty());
    EXPECT_EQ(model.ReturnGenerated().find("QuantizedUnaryKernel_"), std::string::npos);
+}
+
+TEST(QuantizedOperators, BatchNormHonorsEpsilonAndFp16Params)
+{
+   // 1. Verify ParseBatchNormalization honors epsilon=0.25 in QDQ_BatchNorm.onnx:
+   //    bn_s = 2.0 / sqrt(3.75 + 0.25) = 1.0f (would be ~1.0328f if epsilon defaulted to 1e-5).
+   {
+      SOFIE::RModelParser_ONNX parser;
+      SOFIE::RModel model = parser.Parse(Fixture("QDQ_BatchNorm"));
+      model.Initialize();
+      const auto foldedScale = model.GetTensorData<float>("bn_s");
+      ASSERT_FALSE(foldedScale.empty());
+      EXPECT_NEAR(foldedScale[0], 1.0f, 1e-5f);
+   }
+
+   // 2. Pure-FP16 BatchNormalization: FLOAT16 parameters must be decoded to FLOAT before
+   //    BatchNormalization::Initialize reads them, and kept alive through FinalizePass.
+   {
+      SOFIE::RModel model("FP16BatchNorm", "");
+      auto makeFp16 = [](std::initializer_list<double> vals) {
+         auto *buf = new std::uint16_t[vals.size()];
+         std::size_t i = 0;
+         for (double v : vals)
+            buf[i++] = SOFIE::QuantCodec::EncodeFp16Scaled(v, 1.0);
+         return std::shared_ptr<void>(buf, std::default_delete<std::uint16_t[]>());
+      };
+      model.AddInitializedTensor("bn_s", SOFIE::ETensorType::FLOAT16, {4}, makeFp16({2.0, 2.0, 2.0, 2.0}));
+      model.AddInitializedTensor("bn_b", SOFIE::ETensorType::FLOAT16, {4}, makeFp16({-0.5, 0.0, 0.5, 1.0}));
+      model.AddInitializedTensor("bn_m", SOFIE::ETensorType::FLOAT16, {4}, makeFp16({0.0, 0.5, -0.5, 1.0}));
+      model.AddInitializedTensor("bn_v", SOFIE::ETensorType::FLOAT16, {4}, makeFp16({3.75, 3.75, 3.75, 3.75}));
+      model.AddInputTensorInfo("x", SOFIE::ETensorType::FLOAT16, std::vector<std::size_t>{2, 4, 2, 2});
+      model.AddInputTensorName("x");
+      model.AddOperator(std::make_unique<SOFIE::ROperator_BatchNormalization<float>>(
+         0.25f, 0.9f, 0, "x", "bn_s", "bn_b", "bn_m", "bn_v", "y_f"));
+      model.AddOperator(std::make_unique<SOFIE::ROperator_Cast>(SOFIE::ETensorType::FLOAT16, "y_f", "y"));
+      model.AddOutputTensorNameList({"y"});
+      EXPECT_NO_THROW(model.GenerateGPU_ALPAKA());
+      EXPECT_EQ(model.GetTensorType("bn_s"), SOFIE::ETensorType::FLOAT);
+      EXPECT_NEAR(model.GetTensorData<float>("bn_s")[0], 1.0f, 1e-5f);
+      const auto &code = model.ReturnGenerated();
+      EXPECT_NE(code.find("BatchNormKernel_"), std::string::npos);
+      EXPECT_NE(code.find("QuantCodec::DecodeFp16("), std::string::npos);
+      EXPECT_NE(code.find("QuantCodec::EncodeFp16Scaled("), std::string::npos);
+      EXPECT_NE(code.find("deviceBuf_bn_s"), std::string::npos);
+      EXPECT_EQ(code.find("QuantDecodeKernel_"), std::string::npos);
+      EXPECT_EQ(code.find("QuantEncodeKernel_"), std::string::npos);
+   }
 }
 
 TEST(QuantizedOperators, FusesBatchNormGroupNormAndRmsNorm)
