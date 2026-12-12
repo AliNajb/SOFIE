@@ -23,7 +23,7 @@ Headers are under `core/inc/SOFIE/quantization/<module>/`, sources under
 | `frontend/` | Format adapters and the canonical boundary operators they emit | `IQuantFrontend`, `QdqFrontend`, `QonnxFrontend`, `NativeLowPrecisionFrontend`, `ROperator_QuantEncode`, `ROperator_QuantDecode` |
 | `graph/` | The only access to `RModel` internals; read-only views; transactional edits | `QuantModelAccess`, `QuantGraphView`, `QuantOpView`, `QuantRewriter` |
 | `handlers/` | One handler per operator type, the registry mapping types to handlers | `IQuantOpHandler`, `QuantOpHandlerRegistry`, the family handlers |
-| `lowered/` | The operators handlers build: generated Alpaka kernels plus sofieBLAS calls; the GEMM families they multiply with | `ROperator_QuantizedDenseLinear`, `ROperator_QuantizedConv`, `ROperator_QuantizedElementwise`, `ROperator_QuantizedGather`, `EQuantGemmFamily`, `QuantGemmTraits` |
+| `lowered/` | The operators handlers build: generated Alpaka kernels plus sofieBLAS calls; the GEMM families they multiply with | `ROperator_QuantizedDenseLinear`, `ROperator_QuantizedConv`, `ROperator_QuantizedElementwise`, `ROperator_QuantizedUnary`, `ROperator_QuantizedGather`, `EQuantGemmFamily`, `QuantGemmTraits` |
 | `passes/` | The workflow state and the passes | `QuantPlan`, `IQuantPass`, `QuantPassManager` |
 | `diagnostics/` | Environment options and the report written into generated code | `QuantizationOptions`, `QuantWorkflowReport` |
 | `integration/` | The `RModelPlugin` that code generation calls; the installer | `QuantizationWorkflow`, `InstallQuantizationWorkflow` |
@@ -147,6 +147,7 @@ Registered handlers (`handlers/RQuantization_HandlerRegistry.cxx`):
 | `DenseLinearHandler` | Gemm (and MatMul, parsed as Gemm) | `ROperator_QuantizedDenseLinear` (sofieBLAS int8 / fp8 matmul) |
 | `ConvHandler` | Conv (1D/2D, NCHW, groups) | `ROperator_QuantizedConv` (im2col + sofieBLAS, or a direct kernel) |
 | `ElementwiseHandler` | Add, Sub, Mul, Div, Pow | `ROperator_QuantizedElementwise` |
+| `UnaryHandler` | Abs, Neg, Sqrt, Reciprocal, Exp, Log, Sin, Cos, Atan, Floor, Softplus, LeakyRelu, Sigmoid, Tanh, Elu, Selu | `ROperator_QuantizedUnary` |
 | `GatherTableHandler` | Gather on a constant table | `ROperator_QuantizedGather` |
 
 What each arithmetic family lowers:

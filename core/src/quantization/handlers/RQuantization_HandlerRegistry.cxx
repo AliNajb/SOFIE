@@ -1,15 +1,21 @@
 #include "SOFIE/quantization/handlers/RQuantization_Handlers.hxx"
 
 #include "SOFIE/ROperator_BasicBinary.hxx"
+#include "SOFIE/ROperator_BasicUnary.hxx"
 #include "SOFIE/ROperator_Clip.hxx"
 #include "SOFIE/ROperator_Conv.hxx"
+#include "SOFIE/ROperator_Elu.hxx"
 #include "SOFIE/ROperator_Gather.hxx"
 #include "SOFIE/ROperator_Gemm.hxx"
 #include "SOFIE/ROperator_Identity.hxx"
 #include "SOFIE/ROperator_LayerNormalization.hxx"
+#include "SOFIE/ROperator_LeakyRelu.hxx"
 #include "SOFIE/ROperator_Relu.hxx"
 #include "SOFIE/ROperator_Reshape.hxx"
+#include "SOFIE/ROperator_Selu.hxx"
+#include "SOFIE/ROperator_Sigmoid.hxx"
 #include "SOFIE/ROperator_Softmax.hxx"
+#include "SOFIE/ROperator_Tanh.hxx"
 #include "SOFIE/ROperator_Transpose.hxx"
 
 namespace SOFIE {
@@ -56,6 +62,33 @@ const QuantOpHandlerRegistry &QuantOpHandlerRegistry::Default()
          std::make_shared<ElementwiseHandler>(ElementwiseHandler::EOp::Div));
       r.Register<ROperator_BasicBinary<float, EBasicBinaryOperator::Pow>>(
          std::make_shared<ElementwiseHandler>(ElementwiseHandler::EOp::Pow));
+      r.Register<ROperator_BasicUnary<float, EBasicUnaryOperator::kAbs>>(
+         std::make_shared<UnaryHandler>(UnaryHandler::EOp::Abs));
+      r.Register<ROperator_BasicUnary<float, EBasicUnaryOperator::kNeg>>(
+         std::make_shared<UnaryHandler>(UnaryHandler::EOp::Neg));
+      r.Register<ROperator_BasicUnary<float, EBasicUnaryOperator::kSqrt>>(
+         std::make_shared<UnaryHandler>(UnaryHandler::EOp::Sqrt));
+      r.Register<ROperator_BasicUnary<float, EBasicUnaryOperator::kReciprocal>>(
+         std::make_shared<UnaryHandler>(UnaryHandler::EOp::Reciprocal));
+      r.Register<ROperator_BasicUnary<float, EBasicUnaryOperator::kExp>>(
+         std::make_shared<UnaryHandler>(UnaryHandler::EOp::Exp));
+      r.Register<ROperator_BasicUnary<float, EBasicUnaryOperator::kLog>>(
+         std::make_shared<UnaryHandler>(UnaryHandler::EOp::Log));
+      r.Register<ROperator_BasicUnary<float, EBasicUnaryOperator::kSin>>(
+         std::make_shared<UnaryHandler>(UnaryHandler::EOp::Sin));
+      r.Register<ROperator_BasicUnary<float, EBasicUnaryOperator::kCos>>(
+         std::make_shared<UnaryHandler>(UnaryHandler::EOp::Cos));
+      r.Register<ROperator_BasicUnary<float, EBasicUnaryOperator::kAtan>>(
+         std::make_shared<UnaryHandler>(UnaryHandler::EOp::Atan));
+      r.Register<ROperator_BasicUnary<float, EBasicUnaryOperator::kFloor>>(
+         std::make_shared<UnaryHandler>(UnaryHandler::EOp::Floor));
+      r.Register<ROperator_BasicUnary<float, EBasicUnaryOperator::kSoftplus>>(
+         std::make_shared<UnaryHandler>(UnaryHandler::EOp::Softplus));
+      r.Register<ROperator_LeakyRelu<float>>(std::make_shared<UnaryHandler>(UnaryHandler::EOp::LeakyRelu));
+      r.Register<ROperator_Sigmoid<float>>(std::make_shared<UnaryHandler>(UnaryHandler::EOp::Sigmoid));
+      r.Register<ROperator_Tanh<float>>(std::make_shared<UnaryHandler>(UnaryHandler::EOp::Tanh));
+      r.Register<ROperator_Elu<float>>(std::make_shared<UnaryHandler>(UnaryHandler::EOp::Elu));
+      r.Register<ROperator_Selu<float>>(std::make_shared<UnaryHandler>(UnaryHandler::EOp::Selu));
       r.Register<ROperator_Gather>(std::make_shared<GatherTableHandler>());
       return r;
    }();

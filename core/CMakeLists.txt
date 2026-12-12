@@ -98,6 +98,7 @@ set(sources_quantization_headers
    SOFIE/quantization/lowered/ROperator_QuantizedDenseLinear.hxx
    SOFIE/quantization/lowered/ROperator_QuantizedConv.hxx
    SOFIE/quantization/lowered/ROperator_QuantizedElementwise.hxx
+   SOFIE/quantization/lowered/ROperator_QuantizedUnary.hxx
    SOFIE/quantization/lowered/ROperator_QuantizedGather.hxx
    SOFIE/quantization/passes/RQuantization_Passes.hxx
    SOFIE/quantization/diagnostics/RQuantization_Diagnostics.hxx
@@ -124,6 +125,7 @@ set(sources_quantization_cxx
     src/quantization/handlers/RQuantization_HandlerDenseLinear.cxx
     src/quantization/handlers/RQuantization_HandlerConv.cxx
     src/quantization/handlers/RQuantization_HandlerElementwise.cxx
+    src/quantization/handlers/RQuantization_HandlerUnary.cxx
     src/quantization/handlers/RQuantization_HandlerGather.cxx
     src/quantization/handlers/RQuantization_HandlerFusible.cxx
     src/quantization/lowered/ROperator_QuantLowered.cxx

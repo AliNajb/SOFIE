@@ -62,6 +62,9 @@ public:
       return out.str();
    }
 
+   float GetAlpha() const { return falpha; }
+   float GetGamma() const { return fgamma; }
+
    std::vector<std::string> GetStdLibs() override { return { std::string("cmath") };}
 
    std::string Generate_GPU_Kernel_ALPAKA(std::string /*opName*/) override {

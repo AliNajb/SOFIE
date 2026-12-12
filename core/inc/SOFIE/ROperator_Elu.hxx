@@ -74,6 +74,8 @@ public:
       return out.str();
    }
    
+   float GetAlpha() const { return falpha; }
+
    std::vector<std::string> GetStdLibs() override { return { std::string("cmath") }; }
 
    // elu gpu kernel

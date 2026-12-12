@@ -6,6 +6,7 @@
 
 #include "SOFIE/quantization/handlers/RQuantization_Handler.hxx"
 #include "SOFIE/quantization/lowered/ROperator_QuantizedElementwise.hxx"
+#include "SOFIE/quantization/lowered/ROperator_QuantizedUnary.hxx"
 
 namespace SOFIE {
 
@@ -69,6 +70,42 @@ public:
       case EOp::Pow: return "elementwise-pow";
       }
       return "elementwise";
+   }
+   QuantForms AcceptedInputForms(const QuantContext &ctx, std::size_t input) const override;
+   QuantForms OfferedOutputForms(const QuantContext &ctx, std::size_t output, const QuantSpec &target) const override;
+   bool Lower(const QuantContext &ctx, const LoweringDecision &decision, QuantRewriter &rewriter) const override;
+
+private:
+   EOp fOp;
+};
+
+// Unary math and activation ops: operand in any form (codes decoded on its grid), any per-tensor
+// output grid. Lowered to ROperator_QuantizedUnary as an Alpaka kernel.
+class UnaryHandler final : public IQuantOpHandler {
+public:
+   using EOp = ROperator_QuantizedUnary::EOp;
+   explicit UnaryHandler(EOp op) : fOp(op) {}
+   const char *Name() const override
+   {
+      switch (fOp) {
+      case EOp::Abs: return "unary-abs";
+      case EOp::Neg: return "unary-neg";
+      case EOp::Sqrt: return "unary-sqrt";
+      case EOp::Reciprocal: return "unary-reciprocal";
+      case EOp::Exp: return "unary-exp";
+      case EOp::Log: return "unary-log";
+      case EOp::Sin: return "unary-sin";
+      case EOp::Cos: return "unary-cos";
+      case EOp::Atan: return "unary-atan";
+      case EOp::Floor: return "unary-floor";
+      case EOp::Softplus: return "unary-softplus";
+      case EOp::LeakyRelu: return "unary-leakyrelu";
+      case EOp::Sigmoid: return "unary-sigmoid";
+      case EOp::Tanh: return "unary-tanh";
+      case EOp::Elu: return "unary-elu";
+      case EOp::Selu: return "unary-selu";
+      }
+      return "unary";
    }
    QuantForms AcceptedInputForms(const QuantContext &ctx, std::size_t input) const override;
    QuantForms OfferedOutputForms(const QuantContext &ctx, std::size_t output, const QuantSpec &target) const override;
