@@ -1926,6 +1926,81 @@ def emit_fp16_family():
     emit_fp16_movement_carrier()
     emit_fp16_normalizations()
     emit_fp16_half_mlp()
+    emit_quantized_operator_family()
+
+
+def emit_quantized_operator_family():
+    # Unary / activations, normalizations, pooling, and reductions lowered or fused by
+    # UnaryHandler / FusibleFloatHandler. Mirrored by TestQuantizationOperators.cxx.
+    emit_qdq("QDQ_UnaryLeakyRelu",
+             [node("QuantizeLinear", ["x", "scale", "zero"], ["x_q"]),
+              node("DequantizeLinear", ["x_q", "scale", "zero"], ["x_dq"]),
+              node("LeakyRelu", ["x_dq"], ["y_f"], alpha=0.25),
+              node("QuantizeLinear", ["y_f", "scale", "zero"], ["y_q"]),
+              node("DequantizeLinear", ["y_q", "scale", "zero"], ["y"])],
+             [vi("x", F32, [8, 16])], [vi("y", F32, [8, 16])],
+             [scalar_f("scale", 0.25), scalar_i8("zero", 0)])
+
+    emit21("FP16_UnarySigmoid",
+           [cast("x", "x16", F16), node("Sigmoid", ["x16"], ["r"]), cast("r", "y", F32)],
+           [vi("x", F32, [8, 16])], [vi("y", F32, [8, 16])], [])
+
+    emit_qdq("QDQ_BatchNorm",
+             [node("QuantizeLinear", ["x", "scale", "zero"], ["x_q"]),
+              node("DequantizeLinear", ["x_q", "scale", "zero"], ["x_dq"]),
+              node("BatchNormalization", ["x_dq", "bn_s", "bn_b", "bn_m", "bn_v"], ["y_f"], epsilon=0.25),
+              node("QuantizeLinear", ["y_f", "scale", "zero"], ["y_q"]),
+              node("DequantizeLinear", ["y_q", "scale", "zero"], ["y"])],
+             [vi("x", F32, [2, 4, 2, 2])], [vi("y", F32, [2, 4, 2, 2])],
+             [scalar_f("scale", 0.25), scalar_i8("zero", 0),
+              from_values("bn_s", np.float32, [4], [2.0, 2.0, 2.0, 2.0]),
+              from_values("bn_b", np.float32, [4], [-0.5, 0.0, 0.5, 1.0]),
+              from_values("bn_m", np.float32, [4], [0.0, 0.5, -0.5, 1.0]),
+              from_values("bn_v", np.float32, [4], [3.75, 3.75, 3.75, 3.75])])
+
+    emit21("QDQ_GroupNorm",
+           [node("QuantizeLinear", ["x", "scale", "zero"], ["x_q"]),
+            node("DequantizeLinear", ["x_q", "scale", "zero"], ["x_dq"]),
+            node("GroupNormalization", ["x_dq", "gn_s", "gn_b"], ["y_f"], num_groups=2, epsilon=1e-5),
+            node("QuantizeLinear", ["y_f", "scale", "zero"], ["y_q"]),
+            node("DequantizeLinear", ["y_q", "scale", "zero"], ["y"])],
+           [vi("x", F32, [2, 4, 2, 2])], [vi("y", F32, [2, 4, 2, 2])],
+           [scalar_f("scale", 0.25), scalar_i8("zero", 0),
+            from_values("gn_s", np.float32, [4], [1.0, 2.0, 1.0, 2.0]),
+            from_values("gn_b", np.float32, [4], [0.0, 0.5, -0.5, 0.5])])
+
+    emit_qdq("QDQ_MaxPool",
+             [node("QuantizeLinear", ["x", "scale", "zero"], ["x_q"]),
+              node("DequantizeLinear", ["x_q", "scale", "zero"], ["x_dq"]),
+              node("MaxPool", ["x_dq"], ["y_f"], kernel_shape=[2, 2], strides=[2, 2]),
+              node("QuantizeLinear", ["y_f", "scale", "zero"], ["y_q"]),
+              node("DequantizeLinear", ["y_q", "scale", "zero"], ["y"])],
+             [vi("x", F32, [2, 4, 4, 4])], [vi("y", F32, [2, 4, 2, 2])],
+             [scalar_f("scale", 0.25), scalar_i8("zero", 0)])
+
+    emit_qdq("QDQ_GlobalAvgPool",
+             [node("QuantizeLinear", ["x", "scale", "zero"], ["x_q"]),
+              node("DequantizeLinear", ["x_q", "scale", "zero"], ["x_dq"]),
+              node("GlobalAveragePool", ["x_dq"], ["y_f"]),
+              node("QuantizeLinear", ["y_f", "scale", "zero"], ["y_q"]),
+              node("DequantizeLinear", ["y_q", "scale", "zero"], ["y"])],
+             [vi("x", F32, [2, 4, 2, 2])], [vi("y", F32, [2, 4, 1, 1])],
+             [scalar_f("scale", 0.25), scalar_i8("zero", 0)])
+
+    emit21("QDQ_ReduceMean",
+           [node("QuantizeLinear", ["x", "scale", "zero"], ["x_q"]),
+            node("DequantizeLinear", ["x_q", "scale", "zero"], ["x_dq"]),
+            node("ReduceMean", ["x_dq", "axes"], ["y_f"], keepdims=1),
+            node("QuantizeLinear", ["y_f", "scale", "zero"], ["y_q"]),
+            node("DequantizeLinear", ["y_q", "scale", "zero"], ["y"])],
+           [vi("x", F32, [4, 8])], [vi("y", F32, [4, 1])],
+           [scalar_f("scale", 0.125), scalar_i8("zero", 0),
+            from_values("axes", np.int64, [1], [1])])
+
+    emit21("FP16_ReduceL2",
+           [cast("x", "x16", F16), node("ReduceL2", ["x16", "axes"], ["r"], keepdims=1), cast("r", "y", F32)],
+           [vi("x", F32, [4, 8])], [vi("y", F32, [4, 1])],
+           [from_values("axes", np.int64, [1], [1])])
 
 
 def main():

@@ -36,6 +36,12 @@ if(SOFIE_WITH_QUANTIZATION)
   target_compile_definitions(TestQuantizedElementwise PRIVATE
     SOFIE_QUANTIZED_FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}/input_models/quantized")
   add_test(NAME TestQuantizedElementwise COMMAND TestQuantizedElementwise)
+
+  add_executable(TestQuantizedOperators TestQuantizedOperators.cxx)
+  target_link_libraries(TestQuantizedOperators PRIVATE SOFIE_parsers GTest::gtest GTest::gtest_main)
+  target_compile_definitions(TestQuantizedOperators PRIVATE
+    SOFIE_QUANTIZED_FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}/input_models/quantized")
+  add_test(NAME TestQuantizedOperators COMMAND TestQuantizedOperators)
 endif()
 
 set(ALPAKA_BACKEND "cuda"
@@ -204,6 +210,7 @@ if (ENABLE_ALPAKA_TESTS)
       alpaka/quantization/TestQuantizationBatchedMatMul.cxx
       alpaka/quantization/TestQuantizationGraphRewrites.cxx
       alpaka/quantization/TestQuantizationElementwiseGather.cxx
+      alpaka/quantization/TestQuantizationOperators.cxx
       alpaka/quantization/TestQuantizationFP8.cxx
       alpaka/quantization/TestQuantizationFP16.cxx
     )
