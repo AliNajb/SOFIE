@@ -22,6 +22,8 @@
 #include "SOFIE/quantization/integration/RQuantization_Workflow.hxx"
 #include "SOFIE/quantization/spec/RQuantization_Codec.hxx"
 
+#include <algorithm>
+#include <cmath>
 #include <cstdint>
 #include <memory>
 #include <string>
@@ -95,11 +97,12 @@ TEST(QuantizedOperators, LowersAllElevenBasicUnaryOps)
    using U = SOFIE::EBasicUnaryOperator;
    check("UAbs", std::make_unique<SOFIE::ROperator_BasicUnary<float, U::kAbs>>("x_f", "y_f"),
          "SOFIE_DEVICE_abs(acc, vx)", true);
-   check("UNeg", std::make_unique<SOFIE::ROperator_BasicUnary<float, U::kNeg>>("x_f", "y_f"), "double v = -vx;", false);
+   check("UNeg", std::make_unique<SOFIE::ROperator_BasicUnary<float, U::kNeg>>("x_f", "y_f"),
+         "static_cast<double>(static_cast<float>(-vx))", false);
    check("USqrt", std::make_unique<SOFIE::ROperator_BasicUnary<float, U::kSqrt>>("x_f", "y_f"),
          "SOFIE_DEVICE_sqrt(acc, vx)", true);
    check("URecip", std::make_unique<SOFIE::ROperator_BasicUnary<float, U::kReciprocal>>("x_f", "y_f"),
-         "double v = 1.0 / vx;", false);
+         "static_cast<double>(static_cast<float>(1.0 / vx))", false);
    check("UExp", std::make_unique<SOFIE::ROperator_BasicUnary<float, U::kExp>>("x_f", "y_f"),
          "SOFIE_DEVICE_exp(acc, vx)", true);
    check("ULog", std::make_unique<SOFIE::ROperator_BasicUnary<float, U::kLog>>("x_f", "y_f"),
@@ -113,7 +116,28 @@ TEST(QuantizedOperators, LowersAllElevenBasicUnaryOps)
    check("UFloor", std::make_unique<SOFIE::ROperator_BasicUnary<float, U::kFloor>>("x_f", "y_f"),
          "SOFIE_DEVICE_floor(acc, vx)", true);
    check("USoftplus", std::make_unique<SOFIE::ROperator_BasicUnary<float, U::kSoftplus>>("x_f", "y_f"),
-         "SOFIE_DEVICE_log(acc, 1.0 + SOFIE_DEVICE_exp(acc, -vx))", true);
+         "(sp_s == 1.0 ? sp_u : SOFIE_DEVICE_log(acc, sp_s) * (sp_u / (sp_s - 1.0)))", true);
+}
+
+// Preserving FP32 DequantizeLinear output avoids Floor(100 * 0.01f) == 0, and Goldberg's log1p
+// form preserves tiny positive Softplus outputs such as Softplus(-40) ~ 4.25e-18.
+TEST(QuantizedOperators, PreservesFp32FloorAndSmallSoftplusPrecision)
+{
+   using U = SOFIE::EBasicUnaryOperator;
+   const std::string floorCode =
+      GenerateQdqSingleInput("UFloorFp32", {4}, std::make_unique<SOFIE::ROperator_BasicUnary<float, U::kFloor>>("x_f", "y_f"));
+   EXPECT_NE(floorCode.find("double const vx = static_cast<double>(static_cast<float>("), std::string::npos);
+
+   const double vxFloor =
+      static_cast<double>(static_cast<float>(SOFIE::QuantCodec::DecodeInteger(100.0, static_cast<double>(0.01f), 0.0)));
+   EXPECT_EQ(std::floor(vxFloor), 1.0);
+
+   const double vxSp = -40.0;
+   const double sp_u = std::exp(vxSp > 0.0 ? -vxSp : vxSp);
+   const double sp_s = 1.0 + sp_u;
+   const double sp_l = (sp_s == 1.0 ? sp_u : std::log(sp_s) * (sp_u / (sp_s - 1.0)));
+   const double vSp = static_cast<double>(static_cast<float>(vxSp > 0.0 ? vxSp + sp_l : sp_l));
+   EXPECT_EQ(SOFIE::QuantCodec::EncodeInteger(vSp, 1e-18, 0.0, -128.0, 127.0), 4.0);
 }
 
 TEST(QuantizedOperators, LowersAllFiveActivationsWithAttributesAndSnap)

@@ -7,6 +7,7 @@
 #include "SOFIE/ROperator_BasicBinary.hxx"
 #include "SOFIE/ROperator_ONNXQuantizeLinear.hxx"
 #include "SOFIE/quantization/integration/RQuantization_Workflow.hxx"
+#include "SOFIE/quantization/spec/RQuantization_Codec.hxx"
 
 #include <cstdint>
 #include <memory>
@@ -48,9 +49,9 @@ TEST(QuantizedElementwise, LowersInt8SubDivPowFixtures)
       bool needsCmath;
    };
    const Case cases[] = {
-      {"ONNX_QDQ_AsymmetricElementwiseSub", "double v = va - vb;", false},
-      {"QDQ_SymmetricElementwiseDiv", "double v = va / vb;", false},
-      {"QDQ_SymmetricElementwisePow", "double v = SOFIE_DEVICE_pow(acc, va, vb);", true},
+      {"ONNX_QDQ_AsymmetricElementwiseSub", "static_cast<double>(static_cast<float>(va - vb))", false},
+      {"QDQ_SymmetricElementwiseDiv", "static_cast<double>(static_cast<float>(va / vb))", false},
+      {"QDQ_SymmetricElementwisePow", "static_cast<double>(static_cast<float>(SOFIE_DEVICE_pow(acc, va, vb)))", true},
    };
    for (const auto &c : cases) {
       const std::string code = GenerateFixture(c.fixture);
@@ -70,12 +71,15 @@ TEST(QuantizedElementwise, LowersNativeFp8AndFp16SubDivPowFixtures)
       const char *expr;
    };
    const Case cases[] = {
-      {"FP8_NativeElementwiseSub", "double v = va - vb;"},
-      {"FP8_NativeElementwiseDiv", "double v = va / vb;"},
-      {"FP8_NativeElementwisePow", "double v = SOFIE_DEVICE_pow(acc, va, vb);"},
-      {"FP16_NativeElementwiseSub", "double v = va - vb;"},
-      {"FP16_NativeElementwiseDiv", "double v = va / vb;"},
-      {"FP16_NativeElementwisePow", "double v = SOFIE_DEVICE_pow(acc, va, vb);"},
+      {"FP8_NativeElementwiseSub", "static_cast<double>(static_cast<float>(va - vb))"},
+      {"FP8_NativeElementwiseDiv", "static_cast<double>(static_cast<float>(va / vb))"},
+      {"FP8_NativeElementwisePow", "static_cast<double>(static_cast<float>(SOFIE_DEVICE_pow(acc, va, vb)))"},
+      {"FP8_QDQ_ElementwiseSub", "static_cast<double>(static_cast<float>(va - vb))"},
+      {"FP8_QDQ_ElementwiseDiv", "static_cast<double>(static_cast<float>(va / vb))"},
+      {"FP8_QDQ_ElementwisePow", "static_cast<double>(static_cast<float>(SOFIE_DEVICE_pow(acc, va, vb)))"},
+      {"FP16_NativeElementwiseSub", "static_cast<double>(static_cast<float>(va - vb))"},
+      {"FP16_NativeElementwiseDiv", "static_cast<double>(static_cast<float>(va / vb))"},
+      {"FP16_NativeElementwisePow", "static_cast<double>(static_cast<float>(SOFIE_DEVICE_pow(acc, va, vb)))"},
    };
    for (const auto &c : cases) {
       const std::string code = GenerateFixture(c.fixture);
@@ -181,4 +185,20 @@ TEST(QuantizedElementwise, Int64PowCastsOperandsForDevicePow)
    EXPECT_NO_THROW(model.GenerateGPU_ALPAKA());
    const auto &code = model.ReturnGenerated();
    EXPECT_NE(code.find("static_cast<T>(SOFIE_DEVICE_pow(acc, static_cast<double>("), std::string::npos);
+}
+
+// Preserving the FP32 intermediate boundary matters for Div: 0.7f / 0.2f rounds to 3.5f in FP32
+// (code 4 at scale 1), whereas unrounded double division gives 3.499999888... (code 3).
+TEST(QuantizedElementwise, PreservesFp32BoundaryForDivRounding)
+{
+   const std::string code = GenerateFixture("QDQ_SymmetricElementwiseDiv");
+   EXPECT_NE(code.find("double const va = static_cast<double>(static_cast<float>("), std::string::npos);
+   EXPECT_NE(code.find("double const vb = static_cast<double>(static_cast<float>("), std::string::npos);
+   EXPECT_NE(code.find("double v = static_cast<double>(static_cast<float>(va / vb));"), std::string::npos);
+
+   // Evaluate the exact emitted arithmetic on the audit counterexample (1*0.7f / 1*0.2f -> 4).
+   const double va = static_cast<double>(static_cast<float>(SOFIE::QuantCodec::DecodeInteger(1.0, static_cast<double>(0.7f), 0.0)));
+   const double vb = static_cast<double>(static_cast<float>(SOFIE::QuantCodec::DecodeInteger(1.0, static_cast<double>(0.2f), 0.0)));
+   const double v = static_cast<double>(static_cast<float>(va / vb));
+   EXPECT_EQ(SOFIE::QuantCodec::EncodeInteger(v, 1.0, 0.0, -128.0, 127.0), 4.0);
 }

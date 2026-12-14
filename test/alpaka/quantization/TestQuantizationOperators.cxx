@@ -102,6 +102,11 @@ TEST_F(QuantizationAlpakaTest, QDQMaxPoolMatchesExactReference)
    std::vector<float> x(2 * 4 * 4 * 4);
    for (Idx i = 0; i < x.size(); ++i)
       x[i] = (static_cast<float>((i * 7 + 3) % 17) - 8.0f) * 0.25f;
+   // Force an all-negative 2x2 window so MaxPool's -INFINITY initialization is exercised.
+   x[0] = -2.0f;
+   x[1] = -1.5f;
+   x[4] = -1.0f;
+   x[5] = -0.5f;
 
    std::vector<float> expected(2 * 4 * 2 * 2);
    for (Idx nc = 0; nc < 8; ++nc) {

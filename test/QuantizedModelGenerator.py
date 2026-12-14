@@ -650,6 +650,36 @@ def emit_native_pow():
     )
 
 
+def emit_fp8_qdq_elementwise():
+    # Standard ONNX opset-19 Q/DQ FP8 E4M3 fixtures for Sub (left-operand broadcast), Div and Pow:
+    # operands dequantize to FLOAT before arithmetic so every fixture passes ONNX schema validation.
+    rows, cols = 8, 16
+    specs = [
+        ("Sub", "c", [float(i % 7) - 3.0 for i in range(cols)], True),
+        ("Div", "d", [float(1 << (i % 3)) for i in range(cols)], False),
+        ("Pow", "e", [float(1 + i % 3) for i in range(cols)], False),
+    ]
+    for op, cname, vals, left_const in specs:
+        rhs = f"{cname}_dq"
+        inputs = [rhs, "x_dq"] if left_const else ["x_dq", rhs]
+        emit19(
+            f"FP8_QDQ_Elementwise{op}",
+            [
+                helper.make_node("QuantizeLinear", ["x", "scale", "fp8_zp"], ["x_e4m3"], name="q_x"),
+                helper.make_node("DequantizeLinear", ["x_e4m3", "scale", "fp8_zp"], ["x_dq"], name="dq_x"),
+                helper.make_node("DequantizeLinear", [f"{cname}_e4m3", "scale", "fp8_zp"], [rhs], name=f"dq_{cname}"),
+                helper.make_node(op, inputs, ["y"], name=op.lower()),
+            ],
+            [helper.make_tensor_value_info("x", TensorProto.FLOAT, [rows, cols])],
+            [helper.make_tensor_value_info("y", TensorProto.FLOAT, [rows, cols])],
+            [
+                e4m3_codes(f"{cname}_e4m3", vals, [1, cols]),
+                scalar_f("scale", 1.0),
+                fp8_zero_point(),
+            ],
+        )
+
+
 def emit_affine_mul():
     # The affine Mul arm: zero-points 0 on both operands (the lowering refuses an asymmetric Mul),
     # and a trailing Q/DQ pair, since the affine arm resolves its output grid from that boundary.
@@ -2025,6 +2055,7 @@ def main():
     emit_native_mul()
     emit_native_div()
     emit_native_pow()
+    emit_fp8_qdq_elementwise()
     emit_affine_mul()
     emit_affine_div()
     emit_affine_pow()

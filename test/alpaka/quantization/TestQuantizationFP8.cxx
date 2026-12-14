@@ -16,6 +16,9 @@
 #include "FP8_NativeElementwiseMul_FromONNX_GPU_ALPAKA.hxx"
 #include "FP8_NativeElementwiseDiv_FromONNX_GPU_ALPAKA.hxx"
 #include "FP8_NativeElementwisePow_FromONNX_GPU_ALPAKA.hxx"
+#include "FP8_QDQ_ElementwiseSub_FromONNX_GPU_ALPAKA.hxx"
+#include "FP8_QDQ_ElementwiseDiv_FromONNX_GPU_ALPAKA.hxx"
+#include "FP8_QDQ_ElementwisePow_FromONNX_GPU_ALPAKA.hxx"
 #include "FP8_QDQ_ChainedMatMul_FromONNX_GPU_ALPAKA.hxx"
 #include "FP8_QDQ_ClippedOutput_FromONNX_GPU_ALPAKA.hxx"
 #include "FP8_QDQ_MatMulReluOut_FromONNX_GPU_ALPAKA.hxx"
@@ -207,6 +210,13 @@ TEST_F(QuantizationAlpakaTest, NativeFP8ElementwiseAndGatherMatchExactReference)
    ExpectExact(Infer<float>(div, x.size(), x_d), quotient, "native FP8 Div");
    SOFIE_FP8_NativeElementwisePow::Session<Gpu> pow("FP8_NativeElementwisePow_FromONNX_GPU_ALPAKA.dat");
    ExpectExact(Infer<float>(pow, x.size(), x_d), power, "native FP8 Pow");
+
+   SOFIE_FP8_QDQ_ElementwiseSub::Session<Gpu> qdqSub("FP8_QDQ_ElementwiseSub_FromONNX_GPU_ALPAKA.dat");
+   ExpectExact(Infer<float>(qdqSub, x.size(), x_d), diff, "FP8 Q/DQ Sub");
+   SOFIE_FP8_QDQ_ElementwiseDiv::Session<Gpu> qdqDiv("FP8_QDQ_ElementwiseDiv_FromONNX_GPU_ALPAKA.dat");
+   ExpectExact(Infer<float>(qdqDiv, x.size(), x_d), quotient, "FP8 Q/DQ Div");
+   SOFIE_FP8_QDQ_ElementwisePow::Session<Gpu> qdqPow("FP8_QDQ_ElementwisePow_FromONNX_GPU_ALPAKA.dat");
+   ExpectExact(Infer<float>(qdqPow, x.size(), x_d), power, "FP8 Q/DQ Pow");
 
    // Table [6, 4] of (i % 7) - 3; a negative index counts from the end.
    const std::vector<std::int64_t> indices{4, 0, -1};

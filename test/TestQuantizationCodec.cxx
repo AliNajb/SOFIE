@@ -116,3 +116,25 @@ TEST(QuantizationCodecFp16, SupportCodeCopiesTheCalledFunctions)
    EXPECT_EQ(support.find("DecodeFp16("), std::string::npos);
    EXPECT_EQ(support.find("EncodeE4M3"), std::string::npos);
 }
+
+TEST(QuantizationCodecInteger, SanitizesNaNAndOutOfRangeValues)
+{
+   using SOFIE::QuantCodec::EncodeInteger;
+   constexpr double kNaN = std::numeric_limits<double>::quiet_NaN();
+   constexpr double kInf = std::numeric_limits<double>::infinity();
+
+   // Must remain C++20 constexpr across all rounding modes and special values.
+   static_assert(EncodeInteger(kNaN, 0.25, 3.0, -128.0, 127.0, 0) == 3.0);
+   static_assert(EncodeInteger(kNaN, 0.25, 200.0, -128.0, 127.0, 1) == 127.0);
+   static_assert(EncodeInteger(kInf, 0.25, 0.0, -128.0, 127.0, 1) == 127.0);
+   static_assert(EncodeInteger(-kInf, 0.25, 0.0, -128.0, 127.0, 2) == -128.0);
+
+   for (int rounding : {0, 1, 2}) {
+      EXPECT_EQ(EncodeInteger(kNaN, 0.25, 0.0, -128.0, 127.0, rounding), 0.0);
+      EXPECT_EQ(EncodeInteger(kNaN, 0.25, 12.0, 0.0, 255.0, rounding), 12.0);
+      EXPECT_EQ(EncodeInteger(kInf, 0.25, 0.0, -128.0, 127.0, rounding), 127.0);
+      EXPECT_EQ(EncodeInteger(-kInf, 0.25, 0.0, -128.0, 127.0, rounding), -128.0);
+      EXPECT_EQ(EncodeInteger(1e30, 0.25, 0.0, -128.0, 127.0, rounding), 127.0);
+      EXPECT_EQ(EncodeInteger(-1e30, 0.25, 0.0, -128.0, 127.0, rounding), -128.0);
+   }
+}
