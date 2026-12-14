@@ -80,10 +80,12 @@ SOFIE_QUANT_CODEC_FN double EncodeInteger(double value, double scale, double zer
                                int rounding = 0)
 {
    const double scaled = value / scale;
+   // NaN guard: map NaN to the clamped zeroPoint.
    if (!(scaled == scaled)) {
       const double zp = zeroPoint < codeMin ? codeMin : (zeroPoint > codeMax ? codeMax : zeroPoint);
       return zp;
    }
+   // +-inf / out-of-range guards: saturate before Round.
    if (scaled <= codeMin - zeroPoint - 1.0)
       return codeMin;
    if (scaled >= codeMax - zeroPoint + 1.0)
