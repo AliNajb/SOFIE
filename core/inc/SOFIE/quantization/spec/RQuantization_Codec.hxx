@@ -74,10 +74,21 @@ SOFIE_QUANT_CODEC_FN double Round(double value, int rounding)
 #ifndef SOFIE_QUANT_CODEC_EncodeInteger
 #define SOFIE_QUANT_CODEC_EncodeInteger
 // Encodes onto the integer grid value = (code - zeroPoint) * scale, saturating to [codeMin, codeMax].
+// NaN maps to the clamped zeroPoint and out-of-range/infinite values clamp before Round so Floor
+// and Truncate never cast NaN or infinities to int64_t.
 SOFIE_QUANT_CODEC_FN double EncodeInteger(double value, double scale, double zeroPoint, double codeMin, double codeMax,
                                int rounding = 0)
 {
-   double code = Round(value / scale, rounding) + zeroPoint;
+   const double scaled = value / scale;
+   if (!(scaled == scaled)) {
+      const double zp = zeroPoint < codeMin ? codeMin : (zeroPoint > codeMax ? codeMax : zeroPoint);
+      return zp;
+   }
+   if (scaled <= codeMin - zeroPoint - 1.0)
+      return codeMin;
+   if (scaled >= codeMax - zeroPoint + 1.0)
+      return codeMax;
+   double code = Round(scaled, rounding) + zeroPoint;
    code = code < codeMin ? codeMin : code;
    return code > codeMax ? codeMax : code;
 }

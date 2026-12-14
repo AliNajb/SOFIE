@@ -76,9 +76,13 @@ public:
                       "std::size_t const n) const {\n";
       op += SP + SP + SP + "auto const idx = alpaka::getIdx<alpaka::Grid, alpaka::Threads>(acc)[0];\n";
       op += SP + SP + SP + "if (idx >= n) return;\n";
-      op += SP + SP + SP + "double const va = " + QuantLoadExpression(fA, "a[" + OffsetExpression(fShapeA) + "]") + ";\n";
-      op += SP + SP + SP + "double const vb = " + QuantLoadExpression(fB, "b[" + OffsetExpression(fShapeB) + "]") + ";\n";
-      op += SP + SP + SP + "double v = " + OpExpression(fOp) + ";\n";
+      // Round decoded operands and the op output through float in registers to preserve ONNX's
+      // FP32 DequantizeLinear / arithmetic boundaries without extra float buffers.
+      op += SP + SP + SP + "double const va = static_cast<double>(static_cast<float>(" +
+            QuantLoadExpression(fA, "a[" + OffsetExpression(fShapeA) + "]") + "));\n";
+      op += SP + SP + SP + "double const vb = static_cast<double>(static_cast<float>(" +
+            QuantLoadExpression(fB, "b[" + OffsetExpression(fShapeB) + "]") + "));\n";
+      op += SP + SP + SP + "double v = static_cast<double>(static_cast<float>(" + OpExpression(fOp) + "));\n";
       op += fStore.Statements("v", "y[idx]", SP + SP + SP);
       op += SP + SP + "}\n" + SP + "};\n";
       return op;

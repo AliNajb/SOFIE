@@ -32,6 +32,21 @@ public:
    };
 
 private:
+   // Emits statements assigning the FP32-rounded result to `double v` (preserving ONNX's float
+   // tensor boundary before requantizing).
+   std::string OpStatements(const std::string &indent) const
+   {
+      if (fOp == EOp::Softplus) {
+         // Goldberg's log1p identity via log + exp (Alpaka has no log1p): preserves tiny outputs
+         // such as Softplus(-40) ~ 4.25e-18 without losing precision to 1.0 + exp(x) == 1.0.
+         return indent + "double const sp_u = SOFIE_DEVICE_exp(acc, vx > 0.0 ? -vx : vx);\n" +
+                indent + "double const sp_s = 1.0 + sp_u;\n" +
+                indent + "double const sp_l = (sp_s == 1.0 ? sp_u : SOFIE_DEVICE_log(acc, sp_s) * (sp_u / (sp_s - 1.0)));\n" +
+                indent + "double v = static_cast<double>(static_cast<float>(vx > 0.0 ? vx + sp_l : sp_l));\n";
+      }
+      return indent + "double v = static_cast<double>(static_cast<float>(" + OpExpression() + "));\n";
+   }
+
    std::string OpExpression() const
    {
       switch (fOp) {
@@ -45,10 +60,7 @@ private:
       case EOp::Cos: return "SOFIE_DEVICE_cos(acc, vx)";
       case EOp::Atan: return "SOFIE_DEVICE_atan(acc, vx)";
       case EOp::Floor: return "SOFIE_DEVICE_floor(acc, vx)";
-      case EOp::Softplus:
-         // Branch on sign to avoid exp overflow; uses log + exp because log1p has no SOFIE_DEVICE_ macro.
-         return "(vx > 0.0 ? vx + SOFIE_DEVICE_log(acc, 1.0 + SOFIE_DEVICE_exp(acc, -vx)) : "
-                "SOFIE_DEVICE_log(acc, 1.0 + SOFIE_DEVICE_exp(acc, vx)))";
+      case EOp::Softplus: return "vx";   // handled by OpStatements
       case EOp::LeakyRelu: return "(vx >= 0.0 ? vx : " + ExactDoubleLiteral(fAlpha) + " * vx)";
       case EOp::Sigmoid:
          return "(vx >= 0.0 ? 1.0 / (1.0 + SOFIE_DEVICE_exp(acc, -vx)) : "
@@ -91,8 +103,9 @@ public:
                       "std::size_t const n) const {\n";
       op += SP + SP + SP + "auto const idx = alpaka::getIdx<alpaka::Grid, alpaka::Threads>(acc)[0];\n";
       op += SP + SP + SP + "if (idx >= n) return;\n";
-      op += SP + SP + SP + "double const vx = " + QuantLoadExpression(fX, "x[idx]") + ";\n";
-      op += SP + SP + SP + "double v = " + OpExpression() + ";\n";
+      op += SP + SP + SP + "double const vx = static_cast<double>(static_cast<float>(" +
+            QuantLoadExpression(fX, "x[idx]") + "));\n";
+      op += OpStatements(SP + SP + SP);
       op += fStore.Statements("v", "y[idx]", SP + SP + SP);
       op += SP + SP + "}\n" + SP + "};\n";
       return op;

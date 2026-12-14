@@ -98,8 +98,9 @@ hardware conversions instead (fp16: `cvt.f32.f16`, `cvt.rn.f16.f32`; E4M3 on com
 8.9 and newer: `cvt.rn.f16x2.e4m3x2`, `cvt.rn.satfinite.e4m3x2.f32`), which give the same values.
 On an RTX 5060 Ti they are about 60x (fp16) and 49x (E4M3) faster than the portable path, which
 leaves a conversion kernel memory-bound. Define `SOFIE_QUANT_CODEC_PORTABLE` to force the
-portable path. Softmax, BasicBinary and LayerNormalization decode E4M3 and fp16 operands at their
-load, so no separate decode kernel or float copy runs in front of them.
+portable path. Softmax, BasicBinary, LayerNormalization, BatchNormalization, GroupNormalization, RMSNorm, Pool
+and Reduce decode carrier operands at their load, so no separate decode kernel or float copy runs in
+front of them.
 
 ### Grid vs. form
 
@@ -168,7 +169,7 @@ What each arithmetic family lowers:
   strided-batched sofieBLAS matmul when the weight is symmetric, the conv is not depthwise and
   the column buffer stays under 256 MiB; a direct SOFIE kernel otherwise. The choice is made at
   code generation. The window is padded to the vendor alignment so the fast kernels stay usable.
-- **Elementwise / Gather**: generated kernels decoding and encoding per element.
+- **Elementwise / Unary / Gather**: generated kernels decoding and encoding per element.
 
 Every arithmetic handler absorbs a following `[Encode → Decode on one grid]`, then `Relu`
 and/or `Clip` with constant bounds, into its store (`AbsorbedEpilogue`, `QuantStorePlan`).
@@ -210,8 +211,8 @@ bit width:
    grids already store int8 values and would only need `SelectGemmFamily` widened.
 
 Core float operators that decode a carrier at their load declare which grids they accept in
-`CanFuseDequantizedInput(grid)` (today per-tensor E4M3), so adding integer decode to one of them
-is local to that operator.
+`CanFuseDequantizedInput(grid)` (per-tensor E4M3/fp16 on Softmax/LayerNormalization, and any
+per-tensor kernel grid including integers on BatchNormalization/GroupNormalization/RMSNorm/Pool/Reduce).
 
 **A new float encoding.** Add an `EQuantEncoding` value and its `QuantCodec` functions (keep
 them `SOFIE_QUANT_CODEC_FN`, each in its own `#ifndef SOFIE_QUANT_CODEC_<Name>` guard, which is
