@@ -291,6 +291,15 @@ public:
    {
       GenerateGPU_ALPAKA(static_cast<std::underlying_type_t<Options>>(options), batchSize, verbose);
    }
+   // Target-agnostic alias for GenerateGPU_ALPAKA (emits Session<tagAcc> for GPU and CPU Alpaka backends).
+   void Generate_ALPAKA(std::underlying_type_t<Options> options, int batchSize = -1, bool verbose = false)
+   {
+      GenerateGPU_ALPAKA(options, batchSize, verbose);
+   }
+   void Generate_ALPAKA(Options options = Options::kDefault, int batchSize = -1, bool verbose = false)
+   {
+      GenerateGPU_ALPAKA(options, batchSize, verbose);
+   }
    // generate the infer function signature. If isdecl= false generate the calling infer function
    // used to infer the sub-graphs
    std::string GenerateInferSignature(bool isdecl = true);

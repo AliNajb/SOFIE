@@ -50,4 +50,8 @@ TEST(CoreStandalone, GeneratesAlpakaCodeWithoutPlugins)
    EXPECT_NE(code.find("SOFIE_CoreStandaloneAlpaka"), std::string::npos) << "model namespace missing";
    EXPECT_NE(code.find("RELU"), std::string::npos) << "the Relu operator generated nothing";
    EXPECT_EQ(code.find("QuantCodec"), std::string::npos) << "plugin support code without a plugin";
+
+   auto alias = MakeReluModel("CoreStandaloneAlpaka");
+   alias->Generate_ALPAKA();
+   EXPECT_EQ(alias->ReturnGenerated(), code);
 }
