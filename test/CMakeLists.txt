@@ -167,6 +167,16 @@ if (ENABLE_ALPAKA_TESTS)
   )
 
 
+  set(QUANTIZATION_ALPAKA_TEST_SOURCES
+    alpaka/quantization/TestQuantizationLinear.cxx
+    alpaka/quantization/TestQuantizationBatchedMatMul.cxx
+    alpaka/quantization/TestQuantizationGraphRewrites.cxx
+    alpaka/quantization/TestQuantizationElementwiseGather.cxx
+    alpaka/quantization/TestQuantizationFP8.cxx
+    alpaka/quantization/TestQuantizationFP16.cxx
+    alpaka/quantization/TestQuantizationBF16.cxx
+  )
+
   ##########################################################################
   # CUDA backend
   ##########################################################################
@@ -198,19 +208,9 @@ if (ENABLE_ALPAKA_TESTS)
       alpaka/TestAlpakaSequenceOps.cxx
     )
 
-    set(QUANTIZATION_CUDA_TEST_SOURCES
-      alpaka/quantization/TestQuantizationLinear.cxx
-      alpaka/quantization/TestQuantizationBatchedMatMul.cxx
-      alpaka/quantization/TestQuantizationGraphRewrites.cxx
-      alpaka/quantization/TestQuantizationElementwiseGather.cxx
-      alpaka/quantization/TestQuantizationFP8.cxx
-      alpaka/quantization/TestQuantizationFP16.cxx
-      alpaka/quantization/TestQuantizationBF16.cxx
-    )
-
     set_source_files_properties(
       ${ALPAKA_CUDA_TEST_SOURCES}
-      ${QUANTIZATION_CUDA_TEST_SOURCES}
+      ${QUANTIZATION_ALPAKA_TEST_SOURCES}
       PROPERTIES LANGUAGE CUDA
     )
 
@@ -225,7 +225,7 @@ if (ENABLE_ALPAKA_TESTS)
     if(SOFIE_WITH_QUANTIZATION)
       ROOTTEST_GENERATE_EXECUTABLE(
         TestQuantizationFromONNXForAlpakaCuda
-        ${QUANTIZATION_CUDA_TEST_SOURCES}
+        ${QUANTIZATION_ALPAKA_TEST_SOURCES}
         LIBRARIES SOFIE_quantization GTest::gtest GTest::gtest_main
         FIXTURES_REQUIRED sofie-compile-models-onnx-alpaka
         FIXTURES_SETUP sofie-quantization-models-onnx-alpaka-build
@@ -309,7 +309,58 @@ if (ENABLE_ALPAKA_TESTS)
   elseif (_alpaka_backend STREQUAL "sycl")
     message(FATAL_ERROR "ALPAKA_BACKEND=sycl is not implemented yet.")
   elseif (_alpaka_backend STREQUAL "cpu")
-    message(FATAL_ERROR "ALPAKA_BACKEND=cpu is not implemented yet.")
 
-  endif() # cuda backend
+    message(STATUS "Enabling Alpaka CPU quantization tests")
+
+    if(NOT SOFIE_WITH_QUANTIZATION)
+      message(FATAL_ERROR
+        "ALPAKA_BACKEND=cpu currently builds the quantization suite; enable SOFIE_WITH_QUANTIZATION=ON.")
+    endif()
+
+    find_package(BLAS REQUIRED)
+    find_path(SOFIE_CBLAS_INCLUDE_DIR
+      NAMES cblas.h openblas/cblas.h
+      PATH_SUFFIXES openblas openblas-pthread openblas-openmp openblas-serial
+    )
+
+    ROOTTEST_GENERATE_EXECUTABLE(
+      TestQuantizationFromONNXForAlpakaCpu
+      ${QUANTIZATION_ALPAKA_TEST_SOURCES}
+      LIBRARIES SOFIE_quantization GTest::gtest GTest::gtest_main BLAS::BLAS
+      FIXTURES_REQUIRED sofie-compile-models-onnx-alpaka
+      FIXTURES_SETUP sofie-quantization-models-onnx-alpaka-build
+    )
+
+    target_include_directories(
+      TestQuantizationFromONNXForAlpakaCpu PRIVATE
+      ${CMAKE_CURRENT_BINARY_DIR}
+      ${alpaka_SOURCE_DIR}/include
+      ${sofieblas_SOURCE_DIR}/include
+      ${CMAKE_CURRENT_SOURCE_DIR}
+    )
+    if(SOFIE_CBLAS_INCLUDE_DIR)
+      target_include_directories(TestQuantizationFromONNXForAlpakaCpu PRIVATE ${SOFIE_CBLAS_INCLUDE_DIR})
+    endif()
+
+    target_compile_definitions(
+      TestQuantizationFromONNXForAlpakaCpu PRIVATE
+      ALPAKA_ACC_CPU_B_SEQ_T_SEQ_ENABLED
+      ALPAKA_HAS_STD_ATOMIC_REF
+      SOFIEBLAS_USE_OPENBLAS
+    )
+
+    target_compile_options(
+      TestQuantizationFromONNXForAlpakaCpu PRIVATE
+      -O2
+      -fPIC
+      -pthread
+    )
+
+    ROOTTEST_ADD_TEST(
+      TestQuantizationFromONNXForAlpakaCpu
+      EXEC ./TestQuantizationFromONNXForAlpakaCpu
+      FIXTURES_REQUIRED sofie-compile-models-onnx-alpaka;sofie-quantization-models-onnx-alpaka-build
+    )
+
+  endif() # alpaka backend
 endif()   # ENABLE_ALPAKA_TESTS

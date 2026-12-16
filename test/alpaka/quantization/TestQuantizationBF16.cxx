@@ -353,7 +353,7 @@ TEST_F(QuantizationAlpakaTest, BF16DeviceCodecMatchesIndependentReference)
       if (std::isnan(values[i])) {
          ASSERT_TRUE((bits[i] & 0x7F80u) == 0x7F80u && (bits[i] & 0x7Fu) != 0);
       } else {
-#ifdef SOFIE_QUANT_CODEC_PORTABLE
+#if defined(SOFIE_QUANT_CODEC_PORTABLE) || !defined(ALPAKA_ACC_GPU_CUDA_ENABLED)
          const std::uint16_t expectedBits = values[i] == 0.f ? 0u : Bf16Bits(values[i]);
 #else
          const std::uint16_t expectedBits = Bf16Bits(values[i]);

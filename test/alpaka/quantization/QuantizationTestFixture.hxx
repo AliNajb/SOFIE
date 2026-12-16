@@ -1,10 +1,10 @@
 #ifndef SOFIE_TEST_QUANTIZATION_FIXTURE
 #define SOFIE_TEST_QUANTIZATION_FIXTURE
 
-// Shared fixture for the quantization tests: runs generated sessions on the Alpaka CUDA backend and
-// compares their outputs bit for bit with host references. The emitFromONNXAlpaka fixture step
-// generates the session headers from test/input_models/quantized, which
-// test/QuantizedModelGenerator.py writes.
+// Shared fixture for the quantization tests: runs generated sessions on the selected Alpaka
+// backend (CUDA or CPU serial) and compares their outputs bit for bit with host references. The
+// emitFromONNXAlpaka fixture step generates the session headers from test/input_models/quantized,
+// which test/QuantizedModelGenerator.py writes.
 
 #include <algorithm>
 #include <cmath>
@@ -16,14 +16,27 @@
 #include <vector>
 
 #include <alpaka/alpaka.hpp>
+#if defined(ALPAKA_ACC_GPU_CUDA_ENABLED)
 #include <cuda_runtime.h>
+#endif
 
 #include "gtest/gtest.h"
 
 using Idx = std::size_t;
 using Dim = alpaka::DimInt<1>;
 using Ext1D = alpaka::Vec<Dim, Idx>;
+#if defined(ALPAKA_ACC_GPU_CUDA_ENABLED)
 using Gpu = alpaka::TagGpuCudaRt;
+#elif defined(ALPAKA_ACC_CPU_B_SEQ_T_SEQ_ENABLED)
+using Gpu = alpaka::TagCpuSerial;
+#else
+#error "QuantizationTestFixture requires ALPAKA_ACC_GPU_CUDA_ENABLED or ALPAKA_ACC_CPU_B_SEQ_T_SEQ_ENABLED"
+#endif
+using TestAccTag = Gpu;
+using TestAcc = alpaka::TagToAcc<TestAccTag, Dim, Idx>;
+using TestPlatform = alpaka::Platform<TestAcc>;
+using TestDev = alpaka::Dev<TestAcc>;
+using TestQueue = alpaka::Queue<TestDev, alpaka::NonBlocking>;
 
 // ---- host references ----------------------------------------------------------------------
 
@@ -190,21 +203,28 @@ class QuantizationAlpakaTest : public ::testing::Test {
 protected:
    alpaka::PlatformCpu hostPlatform;
    alpaka::DevCpu host;
-   alpaka::PlatformCudaRt platform;
-   alpaka::DevCudaRt device;
-   alpaka::Queue<alpaka::DevCudaRt, alpaka::NonBlocking> queue;
+   TestPlatform platform;
+   TestDev device;
+   TestQueue queue;
 
    QuantizationAlpakaTest()
       : host(alpaka::getDevByIdx(hostPlatform, 0u)), device(alpaka::getDevByIdx(platform, 0u)), queue(device)
    {
    }
 
-   void SetUp() override { cudaDeviceSynchronize(); }
+   void SetUp() override
+   {
+#if defined(ALPAKA_ACC_GPU_CUDA_ENABLED)
+      cudaDeviceSynchronize();
+#endif
+   }
 
    void TearDown() override
    {
       alpaka::wait(queue);
+#if defined(ALPAKA_ACC_GPU_CUDA_ENABLED)
       cudaDeviceSynchronize();
+#endif
    }
 
    // Copies `values` into a new device buffer.
@@ -225,7 +245,9 @@ protected:
    std::vector<T> ReadBack(TBuf &buffer, Idx count)
    {
       alpaka::wait(queue);
+#if defined(ALPAKA_ACC_GPU_CUDA_ENABLED)
       EXPECT_EQ(cudaDeviceSynchronize(), cudaSuccess);
+#endif
       auto host_h = alpaka::allocBuf<T, Idx>(host, Ext1D::all(count));
       alpaka::memcpy(queue, host_h, buffer);
       alpaka::wait(queue);
