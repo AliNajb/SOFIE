@@ -518,13 +518,9 @@ public:
 
          op += I3 + "// " + std::to_string(plan->threads) + " threads per row, " + perThread +
                " element(s) per thread.\n";
-         op += I3 + "auto& shmem = alpaka::declareSharedVar<T[" + std::to_string(plan->threads) +
-               "], __COUNTER__>(acc);\n";
          // row is a block index: the whole block returns together, so no barrier is skipped.
          op += I3 + "auto const row = alpaka::getIdx<alpaka::Grid, alpaka::Blocks>(acc)[0];\n";
-         op += I3 + "auto const tid = alpaka::getIdx<alpaka::Block, alpaka::Threads>(acc)[0];\n";
          op += I3 + "if (row >= axesLength) return;\n";
-         op += I3 + "auto const warpSize = static_cast<std::size_t>(alpaka::warp::getSize(acc));\n";
          // Axis coordinates, only those a scale or bias varying across rows reads (RowOffset).
          for (std::size_t i = 0; i < fAxis; ++i) {
             if (fShapeScale[i].dim == 1 && (fNB.empty() || fShapeB[i].dim == 1))
@@ -533,7 +529,41 @@ public:
                   "u) % " + inputShape[i] + "u;\n";
          }
          // The normalized dims are the trailing ones, so a row is contiguous in X and Y.
-         op += I3 + "std::size_t const base = row * " + length + ";\n\n";
+         op += I3 + "std::size_t const base = row * " + length + ";\n";
+         op += I3 + "std::size_t const scale_base = " + RowOffset(fShapeScale) + ";\n";
+         if (!fNB.empty())
+            op += I3 + "std::size_t const bias_base = " + RowOffset(fShapeB) + ";\n";
+         op += I3 + "if constexpr (sofie_is_serial_acc<TAcc>) {\n";
+         op += I4 + "T sum = static_cast<T>(0);\n";
+         op += I4 + "for (std::size_t k = 0; k < " + length + "; ++k) sum += " + LoadX("base + k") + ";\n";
+         op += I4 + "T const mean = sum / static_cast<T>(" + fNormalizedLength + ");\n";
+         op += I4 + "T sq = static_cast<T>(0);\n";
+         op += I4 + "for (std::size_t k = 0; k < " + length + "; ++k) { T const d = " + LoadX("base + k") + " - mean; sq += d * d; }\n";
+         op += I4 + "T const invStdDev = static_cast<T>(1) / SOFIE_DEVICE_sqrt(acc, sq / static_cast<T>(" + fNormalizedLength +
+               ") + static_cast<T>(" + std::to_string(fAttrEpsilon) + "));\n";
+         if (!fNMean.empty())
+            op += I4 + "out_mean[row] = mean;\n";
+         if (!fNInvStdDev.empty())
+            op += I4 + "out_invstd[row] = invStdDev;\n";
+         op += I4 + "for (std::size_t k = 0; k < " + length + "; ++k) {\n";
+         op += I4 + SP + "T out_val = scale[scale_base + " + NormalizedOffset(fShapeScale, "k") +
+               "] * invStdDev * (" + LoadX("base + k") + " - mean);\n";
+         if (!fNB.empty())
+            op += I4 + SP + "out_val += bias[bias_base + " + NormalizedOffset(fShapeB, "k") + "];\n";
+         if (fCarrierGrid) {
+            op += EncodeToGridStatements("Y[base + k]", "out_val", *fCarrierGrid, I4 + SP);
+         } else if (fFakeQuantGrid) {
+            op += FakeQuantRoundTripStatements("out_snapped", "out_val", *fFakeQuantGrid, I4 + SP);
+            op += I4 + SP + "Y[base + k] = static_cast<T>(out_snapped);\n";
+         } else {
+            op += I4 + SP + "Y[base + k] = out_val;\n";
+         }
+         op += I4 + "}\n";
+         op += I3 + "} else {\n";
+         op += I3 + "auto& shmem = alpaka::declareSharedVar<T[" + std::to_string(plan->threads) +
+               "], __COUNTER__>(acc);\n";
+         op += I3 + "auto const tid = alpaka::getIdx<alpaka::Block, alpaka::Threads>(acc)[0];\n";
+         op += I3 + "auto const warpSize = static_cast<std::size_t>(alpaka::warp::getSize(acc));\n\n";
 
          op += I3 + "T vals[" + perThread + "];\n";
          op += I3 + "T sum = static_cast<T>(0);\n";
@@ -561,9 +591,6 @@ public:
             op += I3 + "if (tid == 0u) out_invstd[row] = invStdDev;\n";
          op += "\n";
 
-         op += I3 + "std::size_t const scale_base = " + RowOffset(fShapeScale) + ";\n";
-         if (!fNB.empty())
-            op += I3 + "std::size_t const bias_base = " + RowOffset(fShapeB) + ";\n";
          op += I3 + "#pragma unroll\n";
          op += I3 + "for (std::size_t j = 0; j < " + perThread + "; ++j) {\n";
          op += I4 + "std::size_t const k = tid + j * " + threads + ";\n";
@@ -580,6 +607,7 @@ public:
          } else {
             op += I4 + "Y[base + k] = out_val;\n";
          }
+         op += I3 + "}\n";
          op += I3 + "}\n";
 
       } else {
@@ -751,7 +779,7 @@ public:
          // One block per row.
          out << SP << "alpaka::WorkDivMembers<Dim, Idx> workDiv_" << opName << "(\n";
          out << SP << SP << "Vec::all(Idx{" << axesLengthStr << "}),\n";
-         out << SP << SP << "Vec::all(Idx{" << plan->threads << "u}),\n";
+         out << SP << SP << "Vec::all(Idx{sofie_is_serial_acc<Acc> ? 1u : " << plan->threads << "u}),\n";
          out << SP << SP << "Vec::all(Idx{1u}));\n";
       } else {
          // Serial fallback: normal sofie_workdiv

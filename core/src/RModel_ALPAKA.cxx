@@ -887,7 +887,7 @@ void RModel::GenerateSessionCode_GPU_ALPAKA() {
     fGC += "using Dim = alpaka::DimInt<1>;\n";
     fGC += "using Acc = alpaka::TagToAcc<tagAcc, Dim, Idx>;\n";
     fGC += "using DevAcc = alpaka::Dev<Acc>;\n\n";
-    fGC += "using QueueProperty = alpaka::NonBlocking;\n";
+    fGC += "using QueueProperty = std::conditional_t<sofie_is_serial_acc<Acc>, alpaka::Blocking, alpaka::NonBlocking>;\n";
     fGC += "using QueueAcc = alpaka::Queue<Acc, QueueProperty>;\n\n";
     fGC += "using BufF1D = alpaka::Buf<Acc, float, Dim, Idx>;\n";
     fGC += "using BufD1D = alpaka::Buf<Acc, double, Dim, Idx>;\n";

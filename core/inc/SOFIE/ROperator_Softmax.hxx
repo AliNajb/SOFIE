@@ -402,15 +402,47 @@ public:
          op += I3 + "// Contiguous rows (inner == 1): one block per row, " + bt +
                " threads striding\n";
          op += I3 + "// the axis so a warp reads one cache line instead of 32.\n";
-         op += I3 + "auto& shmem = alpaka::declareSharedVar<T[" +
-               std::to_string(kSoftmaxBlockThreads) + "], __COUNTER__>(acc);\n";
          // row is a BLOCK index, so every thread in the block takes this branch together
          // and the syncBlockThreads below are never reached by a partial block.
          op += I3 + "auto const row = alpaka::getIdx<alpaka::Grid, alpaka::Blocks>(acc)[0];\n";
-         op += I3 + "auto const tid = alpaka::getIdx<alpaka::Block, alpaka::Threads>(acc)[0];\n";
          op += I3 + "(void)inner;\n";
          op += I3 + "if (row >= numRows) return;\n";
          op += I3 + "const std::size_t base = row * axisLen;\n\n";
+         op += I3 + "if constexpr (sofie_is_serial_acc<TAcc>) {\n";
+         op += I4 + "T vmax = std::numeric_limits<T>::lowest();\n";
+         op += I4 + "for (std::size_t k = 0; k < axisLen; ++k) { T v = " + binding.load("base + k") + "; if (v > vmax) vmax = v; }\n";
+         op += I4 + "T sum = static_cast<T>(0);\n";
+         op += I4 + "for (std::size_t k = 0; k < axisLen; ++k) sum += static_cast<T>(SOFIE_DEVICE_exp(acc, " + binding.load("base + k") + " - vmax));\n";
+         op += I4 + "const T inv = static_cast<T>(1) / sum;\n";
+         op += I4 + "for (std::size_t k = 0; k < axisLen; ++k) {\n";
+         op += I4 + SP + "T v = static_cast<T>(SOFIE_DEVICE_exp(acc, " + binding.load("base + k") + " - vmax)) * inv;\n";
+         if (fLogSoftmax)
+            op += I4 + SP + "v = static_cast<T>(SOFIE_DEVICE_log(acc, v));\n";
+         if (fQuantHasClip) {
+            op += I4 + SP + "v = v < static_cast<T>(" + ExactDoubleLiteral(fQuantClipLow) +
+                  ") ? static_cast<T>(" + ExactDoubleLiteral(fQuantClipLow) + ") : (v > static_cast<T>(" +
+                  ExactDoubleLiteral(fQuantClipHigh) + ") ? static_cast<T>(" +
+                  ExactDoubleLiteral(fQuantClipHigh) + ") : v);\n";
+         }
+         if (fOutputGrid && fOutputGrid->IsFloatingPoint()) {
+            op += EncodeToGridStatements("Y[base + k]", "v", *fOutputGrid, I4 + SP);
+         } else if (fOutputGrid) {
+            const auto qMin = static_cast<std::int64_t>(fOutputGrid->codeMin);
+            const auto qMax = static_cast<std::int64_t>(fOutputGrid->codeMax);
+            op += I4 + SP + "double q = std::nearbyint(static_cast<double>(v) / " +
+                  ExactDoubleLiteral(fOutputGrid->scale) + ") + " +
+                  std::to_string(fOutputGrid->zeroPoint) + ";\n";
+            op += I4 + SP + "q = (q < " + std::to_string(qMin) + ") ? " + std::to_string(qMin) +
+                  " : ((q > " + std::to_string(qMax) + ") ? " + std::to_string(qMax) + " : q);\n";
+            op += I4 + SP + "Y[base + k] = static_cast<TOut>(q);\n";
+         } else {
+            op += I4 + SP + "Y[base + k] = v;\n";
+         }
+         op += I4 + "}\n";
+         op += I3 + "} else {\n";
+         op += I3 + "auto& shmem = alpaka::declareSharedVar<T[" +
+               std::to_string(kSoftmaxBlockThreads) + "], __COUNTER__>(acc);\n";
+         op += I3 + "auto const tid = alpaka::getIdx<alpaka::Block, alpaka::Threads>(acc)[0];\n";
 
          const std::size_t perThread = SoftmaxElementsPerThread();
          const bool registerResident = SoftmaxUsesRegisterResidentRows();
@@ -515,6 +547,7 @@ public:
                op += I4 + "Y[base + k] = static_cast<T>(log(Y[base + k]));\n";
             op += I3 + "}\n";
          }
+         op += I3 + "}\n";
       } else {
          // inner > 1: adjacent threads already read adjacent addresses, so the serial
          // per-row scan is coalesced as it stands.
@@ -564,7 +597,7 @@ public:
          // does not depend on axisLen.
          out << SP << "alpaka::WorkDivMembers<Dim, Idx> workDiv_" << fNY << "(\n";
          out << SP << SP << "Vec::all(static_cast<Idx>(" << numRows << ")),\n";
-         out << SP << SP << "Vec::all(Idx{" << kSoftmaxBlockThreads << "u}),\n";
+         out << SP << SP << "Vec::all(Idx{sofie_is_serial_acc<Acc> ? 1u : " << kSoftmaxBlockThreads << "u}),\n";
          out << SP << SP << "Vec::all(Idx{1u}));\n";
       } else {
          out << SP << "auto const elementsPerThread_" << fNY << " = Vec::all(static_cast<Idx>(1));\n";
