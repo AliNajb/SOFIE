@@ -488,7 +488,7 @@ TEST_F(QuantizationAlpakaTest, FP16DeviceCodecMatchesHostCodec)
    auto decoded_d = alpaka::allocBuf<float, Idx>(device, Ext1D::all(Idx{65536}));
    using TestAcc = alpaka::TagToAcc<Gpu, alpaka::DimInt<1>, Idx>;
    const Idx threads = std::max<Idx>(in.size(), 65536);
-   alpaka::exec<TestAcc>(queue, sofie_workdiv(alpaka::Vec<alpaka::DimInt<1>, Idx>::all(threads)), Fp16CodecKernel{},
+   alpaka::exec<TestAcc>(queue, sofie_workdiv<TestAcc>(alpaka::Vec<alpaka::DimInt<1>, Idx>::all(threads)), Fp16CodecKernel{},
                          alpaka::getPtrNative(in_d), alpaka::getPtrNative(encoded_d), alpaka::getPtrNative(decoded_d),
                          in.size());
 

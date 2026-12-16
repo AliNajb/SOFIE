@@ -346,7 +346,7 @@ TEST_F(QuantizationAlpakaTest, BF16DeviceCodecMatchesIndependentReference)
    auto encoded = alpaka::allocBuf<std::uint16_t, Idx>(device, Ext1D::all(values.size()));
    auto decoded = alpaka::allocBuf<float, Idx>(device, Ext1D::all(Idx{65536}));
    using Acc = alpaka::TagToAcc<Gpu, alpaka::DimInt<1>, Idx>;
-   alpaka::exec<Acc>(queue, sofie_workdiv(Ext1D::all(values.size())), Bf16CodecKernel{},
+   alpaka::exec<Acc>(queue, sofie_workdiv<Acc>(Ext1D::all(values.size())), Bf16CodecKernel{},
                     alpaka::getPtrNative(input), alpaka::getPtrNative(encoded), alpaka::getPtrNative(decoded), values.size());
    const auto bits = ReadBack<std::uint16_t>(encoded, values.size());
    for (std::size_t i = 0; i < values.size(); ++i) {

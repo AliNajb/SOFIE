@@ -114,18 +114,19 @@ void RModel_Base::GenerateHeaderInfo_GPU_ALPAKA(std::string& hgname) {
     fGC += "#endif\n";
     fGC += "template<typename TDim, typename TIdx>\n";
     fGC += "inline alpaka::WorkDivMembers<TDim, TIdx> sofie_workdiv(\n";
-    fGC += "    alpaka::Vec<TDim, TIdx> const& numElems,\n";
-    fGC += "#if defined(ALPAKA_ACC_CPU_B_SEQ_T_SEQ_ENABLED) && !defined(ALPAKA_ACC_GPU_CUDA_ENABLED) && !defined(ALPAKA_ACC_GPU_HIP_ENABLED) && !defined(ALPAKA_ACC_SYCL_ENABLED)\n";
-    fGC += "    TIdx blockSz = TIdx{1})\n{\n";
-    fGC += "#else\n";
-    fGC += "    TIdx blockSz = TIdx{256})\n{\n";
-    fGC += "#endif\n";
+    fGC += "    alpaka::Vec<TDim, TIdx> const& numElems, TIdx blockSz = TIdx{256})\n{\n";
     fGC += "    auto const numBlocks = alpaka::Vec<TDim, TIdx>::all(\n";
     fGC += "        (numElems[0] + blockSz - TIdx{1}) / blockSz);\n";
     fGC += "    return alpaka::WorkDivMembers<TDim, TIdx>(\n";
     fGC += "        numBlocks,\n";
     fGC += "        alpaka::Vec<TDim, TIdx>::all(blockSz),\n";
     fGC += "        alpaka::Vec<TDim, TIdx>::all(TIdx{1}));\n";
+    fGC += "}\n";
+    fGC += "template<typename TAcc, typename TDim, typename TIdx>\n";
+    fGC += "inline alpaka::WorkDivMembers<TDim, TIdx> sofie_workdiv(\n";
+    fGC += "    alpaka::Vec<TDim, TIdx> const& numElems,\n";
+    fGC += "    TIdx blockSz = sofie_is_serial_acc<TAcc> ? TIdx{1} : TIdx{256})\n{\n";
+    fGC += "    return sofie_workdiv(numElems, sofie_is_serial_acc<TAcc> ? TIdx{1} : blockSz);\n";
     fGC += "}\n";
     fGC += "#endif // SOFIE_ALPAKA_WORKDIV_DEFINED\n";
 

@@ -424,17 +424,8 @@ public:
                   ExactDoubleLiteral(fQuantClipHigh) + ") ? static_cast<T>(" +
                   ExactDoubleLiteral(fQuantClipHigh) + ") : v);\n";
          }
-         if (fOutputGrid && fOutputGrid->IsFloatingPoint()) {
+         if (fOutputGrid) {
             op += EncodeToGridStatements("Y[base + k]", "v", *fOutputGrid, I4 + SP);
-         } else if (fOutputGrid) {
-            const auto qMin = static_cast<std::int64_t>(fOutputGrid->codeMin);
-            const auto qMax = static_cast<std::int64_t>(fOutputGrid->codeMax);
-            op += I4 + SP + "double q = std::nearbyint(static_cast<double>(v) / " +
-                  ExactDoubleLiteral(fOutputGrid->scale) + ") + " +
-                  std::to_string(fOutputGrid->zeroPoint) + ";\n";
-            op += I4 + SP + "q = (q < " + std::to_string(qMin) + ") ? " + std::to_string(qMin) +
-                  " : ((q > " + std::to_string(qMax) + ") ? " + std::to_string(qMax) + " : q);\n";
-            op += I4 + SP + "Y[base + k] = static_cast<TOut>(q);\n";
          } else {
             op += I4 + SP + "Y[base + k] = v;\n";
          }

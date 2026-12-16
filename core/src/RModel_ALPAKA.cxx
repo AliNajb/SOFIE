@@ -887,6 +887,12 @@ void RModel::GenerateSessionCode_GPU_ALPAKA() {
     fGC += "using Dim = alpaka::DimInt<1>;\n";
     fGC += "using Acc = alpaka::TagToAcc<tagAcc, Dim, Idx>;\n";
     fGC += "using DevAcc = alpaka::Dev<Acc>;\n\n";
+    fGC += "template<typename TDim, typename TIdx>\n";
+    fGC += "static alpaka::WorkDivMembers<TDim, TIdx> sofie_workdiv(\n";
+    fGC += "    alpaka::Vec<TDim, TIdx> const& numElems,\n";
+    fGC += "    TIdx blockSz = sofie_is_serial_acc<Acc> ? TIdx{1} : TIdx{256})\n{\n";
+    fGC += "    return ::sofie_workdiv<Acc>(numElems, blockSz);\n";
+    fGC += "}\n\n";
     fGC += "using QueueProperty = std::conditional_t<sofie_is_serial_acc<Acc>, alpaka::Blocking, alpaka::NonBlocking>;\n";
     fGC += "using QueueAcc = alpaka::Queue<Acc, QueueProperty>;\n\n";
     fGC += "using BufF1D = alpaka::Buf<Acc, float, Dim, Idx>;\n";

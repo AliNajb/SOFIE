@@ -239,4 +239,11 @@ TEST_F(QuantizationAlpakaTest, QdqAttentionSoftmaxMatchesReference)
    auto input_d = ToDevice(input);
    SOFIE_ONNX_QDQ_AttentionSoftmax::Session<Gpu> model("ONNX_QDQ_AttentionSoftmax_FromONNX_GPU_ALPAKA.dat");
    ExpectClose(Infer<float>(model, expected.size(), input_d), expected, 1e-5, "attention probabilities");
+
+   // sofie_workdiv selects block size by accelerator type, not global backend macros.
+   struct DummyParallelAcc {};
+   EXPECT_EQ(::sofie_workdiv<DummyParallelAcc>(Ext1D::all(17)).m_blockThreadExtent[0], Idx{256});
+   const auto sessionWorkDiv = SOFIE_ONNX_QDQ_AttentionSoftmax::Session<Gpu>::sofie_workdiv(Ext1D::all(17), Idx{256});
+   EXPECT_EQ(sessionWorkDiv.m_blockThreadExtent[0],
+             sofie_is_serial_acc<TestAcc> ? Idx{1} : Idx{256});
 }

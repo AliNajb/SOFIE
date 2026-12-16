@@ -368,7 +368,7 @@ TEST_F(QuantizationAlpakaTest, E4M3DeviceCodecMatchesHostCodec)
    auto encoded_d = alpaka::allocBuf<std::uint8_t, Idx>(device, Ext1D::all(in.size()));
    auto decoded_d = alpaka::allocBuf<float, Idx>(device, Ext1D::all(Idx{256}));
    using TestAcc = alpaka::TagToAcc<Gpu, alpaka::DimInt<1>, Idx>;
-   alpaka::exec<TestAcc>(queue, sofie_workdiv(alpaka::Vec<alpaka::DimInt<1>, Idx>::all(std::max<Idx>(in.size(), 256))),
+   alpaka::exec<TestAcc>(queue, sofie_workdiv<TestAcc>(alpaka::Vec<alpaka::DimInt<1>, Idx>::all(std::max<Idx>(in.size(), 256))),
                          E4M3CodecKernel{}, alpaka::getPtrNative(in_d), alpaka::getPtrNative(encoded_d),
                          alpaka::getPtrNative(decoded_d), in.size());
 
